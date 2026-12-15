@@ -91,11 +91,13 @@ jobs:
       - name: Parse maintainers
         id: maintainers
         run: |
-          # Parse MAINTAINERS.md into checkbox list
+          # Parse active maintainers in MAINTAINERS.md into checkbox list
           # Format: "- Name (@handle)" -> "- [ ] Name (@handle)"
+          # Entries after the "Emeritus:" header are excluded.
           {
             echo 'list<<EOF'
-            grep -E '^\s*-\s+.+\(@.+\)' MAINTAINERS.md \
+            awk '/^Emeritus:/{exit} {print}' MAINTAINERS.md \
+              | grep -E '^\s*-\s+.+\(@.+\)' \
               | sed 's/^\s*-\s*/- [ ] /'
             echo 'EOF'
           } >> "$GITHUB_OUTPUT"
