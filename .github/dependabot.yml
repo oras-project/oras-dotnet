@@ -18,6 +18,12 @@ updates:
     directory: "/src/OrasProject.Oras" #OrasProject.Oras.csproj
     schedule:
       interval: "daily"
+    ignore:
+      # Microsoft.Extensions.* major versions are aligned per target framework
+      # in OrasProject.Oras.csproj (net8.0 -> 8.x, net10.0 -> 10.x).
+      # Bump majors manually when target frameworks change.
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "nuget"
     directory: "/tests/OrasProject.Oras.Tests" #OrasProject.Oras.Tests.csproj
     schedule:
