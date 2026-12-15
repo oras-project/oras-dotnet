@@ -3358,14 +3358,10 @@ public class RepositoryTest(ITestOutputHelper iTestOutputHelper)
         using var cancellationTokenSource = new CancellationTokenSource();
         await cancellationTokenSource.CancelAsync();
 
-        var repo = new Repository(
-            "eastern.haan.com/from25to220ce",
-            new PlainClient(new HttpClient()));
-
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => response.GenerateDescriptorAsync(
                 reference,
-                repo.Options.MaxMetadataBytes,
+                OciLimits.MaxManifestBytes,
                 cancellationTokenSource.Token));
     }
 

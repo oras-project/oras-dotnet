@@ -17,24 +17,21 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
-using System.Text.Json;
 using System.Text.Json.Serialization;
+using OrasProject.Oras.Serialization;
 
 namespace OrasProject.Oras.Registry.Remote.Exceptions;
 
 /// <summary>
 /// Exception thrown for HTTP responses from registry operations.
 /// </summary>
-public partial class ResponseException : HttpRequestException
+public class ResponseException : HttpRequestException
 {
     private class ErrorResponse
     {
         [JsonPropertyName("errors")]
         public required IList<Error> Errors { get; set; }
     }
-
-    [JsonSerializable(typeof(ErrorResponse))]
-    private partial class ErrorJsonContext : JsonSerializerContext;
 
     /// <summary>
     /// Gets the HTTP method used in the request.
@@ -104,9 +101,7 @@ public partial class ResponseException : HttpRequestException
         {
             try
             {
-                var errorResponse = JsonSerializer.Deserialize(
-                    responseBody,
-                    ErrorJsonContext.Default.ErrorResponse);
+                var errorResponse = OciJsonSerializer.Deserialize<ErrorResponse>(responseBody);
                 errors = errorResponse?.Errors;
             }
             catch
