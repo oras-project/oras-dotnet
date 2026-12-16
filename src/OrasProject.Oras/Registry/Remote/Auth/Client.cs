@@ -150,6 +150,29 @@ public class Client : IClient
         ICredentialProvider? credentialProvider,
         IAccessTokenProvider? accessTokenProvider,
         ICache? cache)
+        : this(httpClient, noRedirectHttpClient, credentialProvider, accessTokenProvider, cache, null)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a client with separate registry, no-redirect, and bearer-token transports.
+    /// </summary>
+    /// <param name="httpClient">Optional transport for standard registry requests.</param>
+    /// <param name="noRedirectHttpClient">Optional registry transport with redirects disabled.</param>
+    /// <param name="credentialProvider">Optional registry credential provider.</param>
+    /// <param name="accessTokenProvider">Optional provider of pre-resolved bearer tokens.</param>
+    /// <param name="cache">Optional authentication token cache.</param>
+    /// <param name="tokenHttpClient">
+    /// Optional caller-owned token transport. When null, uses <see cref="BaseClient"/>.
+    /// See <see cref="TokenClient"/> for configuration and ownership requirements.
+    /// </param>
+    public Client(
+        HttpClient? httpClient,
+        HttpClient? noRedirectHttpClient,
+        ICredentialProvider? credentialProvider,
+        IAccessTokenProvider? accessTokenProvider,
+        ICache? cache,
+        HttpClient? tokenHttpClient)
     {
         CredentialProvider = credentialProvider;
         AccessTokenProvider = accessTokenProvider;
@@ -157,6 +180,7 @@ public class Client : IClient
         BaseClient = httpClient ?? DefaultHttpClient.Instance;
         NoRedirectClient =
             noRedirectHttpClient ?? DefaultHttpClient.NoRedirectInstance;
+        TokenClient = tokenHttpClient;
     }
 
     /// <summary>
@@ -178,6 +202,19 @@ public class Client : IClient
     /// BaseClient is an instance of HttpClient to send http requests that follow redirects.
     /// </summary>
     public HttpClient BaseClient { get; }
+
+    /// <summary>
+    /// Optional transport for bearer-token requests, allowing separate redirect and network
+    /// policies for untrusted authentication realms. When unset, BaseClient is used.
+    /// The caller owns the supplied client and configures its redirect behavior.
+    /// </summary>
+    /// <remarks>
+    /// Applies to distribution-token GET and OAuth2 POST requests, including refresh grants.
+    /// It does not inherit BaseClient's timeouts, proxy, headers, or delegating handlers.
+    /// Configure all required settings independently, before sending requests. Disable redirects
+    /// when credentials must not be forwarded to another endpoint.
+    /// </remarks>
+    public HttpClient? TokenClient { get; set; }
 
     /// <summary>
     /// NoRedirectClient is an instance of HttpClient configured to not follow redirects.
@@ -240,6 +277,19 @@ public class Client : IClient
     /// and password.
     /// </summary>
     public bool ForceAttemptOAuth2 { get; set; }
+
+    /// <summary>
+    /// When enabled, retry a distribution-token GET rejected with 400, 401, 404, or 405 using an
+    /// OAuth2 password-grant POST for username/password credentials. Disabled by default.
+    /// </summary>
+    /// <remarks>
+    /// Other HTTP statuses, transport failures, and cancellation do not trigger this fallback.
+    /// ForceAttemptOAuth2 and refresh-token credentials use OAuth2 directly, without a GET.
+    /// If both requests are rejected, the original GET error is rethrown, preserving stale-token
+    /// recovery. Each acquisition can make two failed authentication attempts; a stale-token
+    /// cold probe can repeat acquisition, making up to four. Configure before sending requests.
+    /// </remarks>
+    public bool AttemptOAuth2Fallback { get; set; }
 
     /// <summary>
     /// defaultClientID specifies the default client ID used in OAuth2.
@@ -399,7 +449,8 @@ public class Client : IClient
     /// used: if credential is empty or refreshToken is not set and
     /// OAuth2 authentication is not forced, the method would fetch
     /// anonymous token with a Http Get request otherwise, it would
-    /// fetch OAuth2 token with a Http Post request.
+    /// fetch OAuth2 token with a Http Post request. An unsuccessful GET may be retried with a
+    /// password-grant POST when <see cref="AttemptOAuth2Fallback"/> is enabled.
     /// </summary>
     /// <param name="registry">The registry host (e.g., "docker.io").</param>
     /// <param name="realm">The authentication realm to use.</param>
@@ -463,13 +514,39 @@ public class Client : IClient
         if (credential.IsEmpty() ||
             (string.IsNullOrWhiteSpace(credential.RefreshToken) && !ForceAttemptOAuth2))
         {
-            return await FetchDistributionTokenAsync(
-                realm,
-                service,
-                scopes,
-                credential.Username,
-                credential.Password,
-                cancellationToken).ConfigureAwait(false);
+            try
+            {
+                return await FetchDistributionTokenAsync(
+                    realm,
+                    service,
+                    scopes,
+                    credential.Username,
+                    credential.Password,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (ResponseException error) when (
+                AttemptOAuth2Fallback &&
+                error.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized
+                    or HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed &&
+                !string.IsNullOrWhiteSpace(credential.Username) &&
+                !string.IsNullOrWhiteSpace(credential.Password))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    return await FetchOauth2TokenAsync(
+                        realm, service, scopes, credential with { RefreshToken = null },
+                        cancellationToken).ConfigureAwait(false);
+                }
+                catch (ResponseException)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                // Preserve the GET rejection and its stack, including the 401 classification
+                // that allows a stale cached bearer token to recover through a cold probe.
+                throw;
+            }
         }
 
         return await FetchOauth2TokenAsync(
@@ -534,7 +611,8 @@ public class Client : IClient
         };
         request.RequestUri = uriBuilder.Uri;
 
-        using var response = await SendRequestAsync(request, allowAutoRedirect: true, cancellationToken).ConfigureAwait(false);
+        using var response = await (TokenClient ?? BaseClient).SendAsync(
+            request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         if (response.StatusCode != HttpStatusCode.OK)
         {
             throw await response.ParseErrorResponseAsync(cancellationToken).ConfigureAwait(false);
@@ -616,7 +694,8 @@ public class Client : IClient
         request.Content = content;
         request.Content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.FormUrlEncoded);
 
-        using var response = await SendRequestAsync(request, allowAutoRedirect: true, cancellationToken).ConfigureAwait(false);
+        using var response = await (TokenClient ?? BaseClient).SendAsync(
+            request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         if (response.StatusCode != HttpStatusCode.OK)
         {
             throw await response.ParseErrorResponseAsync(cancellationToken).ConfigureAwait(false);
