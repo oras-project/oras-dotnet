@@ -2848,12 +2848,12 @@ public class ClientTest
         HttpStatusCode getStatus, bool enabled, bool hasCredentials, int expectedRequests)
     {
         var methods = new List<HttpMethod>();
-        using var http = new HttpClient(CustomHandler((request, _) =>
+        using var http = new HttpClient(CustomHandler(async (request, cancellationToken) =>
         {
             methods.Add(request.Method);
             if (request.Method == HttpMethod.Post)
             {
-                var form = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                var form = await request.Content!.ReadAsStringAsync(cancellationToken);
                 Assert.Contains("grant_type=password", form);
                 Assert.Contains("username=user", form);
                 Assert.Contains("password=password", form);
