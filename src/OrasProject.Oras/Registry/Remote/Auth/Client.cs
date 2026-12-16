@@ -535,7 +535,8 @@ public class Client : IClient
                 try
                 {
                     return await FetchOauth2TokenAsync(
-                        realm, service, scopes, credential, cancellationToken).ConfigureAwait(false);
+                        realm, service, scopes, credential with { RefreshToken = null },
+                        cancellationToken).ConfigureAwait(false);
                 }
                 catch (ResponseException)
                 {

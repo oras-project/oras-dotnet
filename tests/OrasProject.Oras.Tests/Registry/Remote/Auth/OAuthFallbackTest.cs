@@ -23,11 +23,15 @@ namespace OrasProject.Oras.Tests.Registry.Remote.Auth;
 public class OAuthFallbackTest
 {
     [Theory]
-    [InlineData(HttpStatusCode.BadRequest)]
-    [InlineData(HttpStatusCode.Unauthorized)]
-    [InlineData(HttpStatusCode.NotFound)]
-    [InlineData(HttpStatusCode.MethodNotAllowed)]
-    public async Task SendAsync_RejectedTokenGet_RetriesRegistryWithOAuthToken(HttpStatusCode getStatus)
+    [InlineData(HttpStatusCode.BadRequest, null)]
+    [InlineData(HttpStatusCode.Unauthorized, null)]
+    [InlineData(HttpStatusCode.NotFound, null)]
+    [InlineData(HttpStatusCode.MethodNotAllowed, null)]
+    [InlineData(HttpStatusCode.MethodNotAllowed, "")]
+    [InlineData(HttpStatusCode.MethodNotAllowed, " ")]
+    [InlineData(HttpStatusCode.MethodNotAllowed, "\t\r\n")]
+    public async Task SendAsync_RejectedTokenGet_RetriesRegistryWithOAuthToken(
+        HttpStatusCode getStatus, string? refreshToken)
     {
         var host = NewHost();
         var authorizations = new List<string?>();
@@ -52,13 +56,14 @@ public class OAuthFallbackTest
             }
             var form = await request.Content!.ReadAsStringAsync(cancellationToken);
             Assert.Contains("grant_type=password", form);
+            Assert.DoesNotContain("refresh_token", form);
             Assert.Contains("username=user", form);
             Assert.Contains("password=password", form);
             Assert.Contains("scope=repository%3Aapp%3Apull", form);
             return Token(request);
         }).Object);
         registry.DefaultRequestHeaders.Add("X-Registry-Only", "registry-value");
-        var client = CreateClient(host, registry, tokens);
+        var client = CreateClient(host, registry, tokens, refreshToken);
         using var original = new HttpRequestMessage(HttpMethod.Get, $"https://{host}/v2/app/manifests/v1");
 
         using var response = await client.SendAsync(original);
@@ -280,8 +285,9 @@ public class OAuthFallbackTest
 
     private static string NewHost() => $"reg-{Guid.NewGuid():N}.example.com";
 
-    private static Client CreateClient(string host, HttpClient registry, HttpClient tokens)
-        => new(registry, new SingleRegistryCredentialProvider(host, new Credential("user", "password")))
+    private static Client CreateClient(
+        string host, HttpClient registry, HttpClient tokens, string? refreshToken = null)
+        => new(registry, new SingleRegistryCredentialProvider(host, new Credential("user", "password", refreshToken)))
         {
             TokenClient = tokens,
             AttemptOAuth2Fallback = true,
