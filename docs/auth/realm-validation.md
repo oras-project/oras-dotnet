@@ -111,6 +111,67 @@ public class CorporateDomainRealmValidator : IRealmValidator
 }
 ```
 
+## Token transport and OAuth2 fallback
+
+Realm validation decides which token endpoints are allowed. `Client.TokenClient`
+lets callers apply a separate HTTP policy to those endpoints. It handles both
+distribution-token GET requests and OAuth2 POST requests, including refresh grants.
+When it is null, token requests use `BaseClient` as before. `NoRedirectClient`
+continues to control registry requests that capture redirect locations.
+
+A supplied token client inherits none of `BaseClient`'s timeout, proxy, default
+headers, or delegating handlers such as logging and retries. Configure those
+settings independently. The caller owns and disposes the supplied HTTP clients.
+Disable automatic redirects on the token transport to prevent forwarding
+credentials in headers or OAuth form bodies to another endpoint.
+
+For example, given an `ICredentialProvider` named `credentials`:
+
+```csharp
+using var registryTransport = new HttpClient();
+using var tokenTransport = new HttpClient(new HttpClientHandler
+{
+    AllowAutoRedirect = false,
+})
+{
+    Timeout = TimeSpan.FromSeconds(30),
+};
+var client = new Client(
+    httpClient: registryTransport,
+    noRedirectHttpClient: null,
+    credentialProvider: credentials,
+    accessTokenProvider: null,
+    cache: null,
+    tokenHttpClient: tokenTransport)
+{
+    AttemptOAuth2Fallback = true,
+};
+```
+
+The constructor overload and `TokenClient` property configure the same transport.
+Configure the client before sending requests, including when using the mutable
+`TokenClient`, `AttemptOAuth2Fallback`, and `ForceAttemptOAuth2` properties.
+
+`AttemptOAuth2Fallback` is disabled by default. When enabled with a nonempty
+username and password, a token GET rejected with **400, 401, 404, or 405** is retried
+once as an OAuth2 password-grant POST. Other statuses, including 403, 429, and 5xx,
+do not trigger fallback. Neither do redirects, transport failures, cancellation,
+or anonymous authentication. If the POST also returns an HTTP rejection, the
+original GET exception is rethrown with its status, diagnostics, and stack intact.
+This preserves the existing cold-probe recovery for stale cached bearer tokens.
+Transport failures and cancellation during the POST propagate directly.
+
+`ForceAttemptOAuth2 = true` skips the distribution GET and uses OAuth2 directly.
+A refresh token also selects OAuth2 directly, using the refresh-token grant.
+Neither flow adds another POST on failure. A ready-to-use token returned by an
+`IAccessTokenProvider`, or a credential's `AccessToken`, bypasses token acquisition.
+
+Fallback can double failed authentication attempts: one GET and one POST per
+acquisition. Stale-token cold-probe recovery can repeat acquisition, making up to
+four failed attempts for one registry request. Repeated or concurrent requests can
+repeat these attempts. Consider the registry's account-lockout policy when enabling
+this option.
+
 ## Runnable examples
 
 See
