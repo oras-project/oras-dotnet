@@ -18,11 +18,14 @@ on:
     types: [published]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # upload the package and checksum to the release
+      id-token: write # request a GitHub OIDC token for NuGet Trusted Publishing
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -60,12 +63,21 @@ jobs:
             "$NUPKG" \
             "${NUPKG}.sha256" \
             --clobber
+      # Trusted Publishing: exchange the job's GitHub OIDC token for a
+      # temporary nuget.org API key. The key is valid for 1 hour, so request
+      # it immediately before the push. NUGET_USER is the nuget.org profile
+      # name (not email) of the Trusted Publishing policy creator.
+      - name: NuGet login (OIDC to temporary API key)
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.NUGET_USER }}
       - name: Publish nuget package
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          TEMP_NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
           NUPKG: ./src/OrasProject.Oras/bin/Release/OrasProject.Oras.${{ steps.version.outputs.version }}.nupkg
         run: |
           dotnet nuget push "$NUPKG" \
             --source https://api.nuget.org/v3/index.json \
-            --api-key "$NUGET_API_KEY" \
+            --api-key "$TEMP_NUGET_API_KEY" \
             --skip-duplicate
