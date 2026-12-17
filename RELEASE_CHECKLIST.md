@@ -44,10 +44,10 @@ The policy stays active only while its creator is an active member of the `orasp
 
 The `.nupkg` and its checksum are attached to the GitHub release before the package is pushed. Re-running the job rebuilds the package and replaces those release assets (`gh release upload --clobber`). The push uses `--skip-duplicate`, which skips a version that already exists on nuget.org without comparing its contents, so a re-run can leave release assets that differ from the published package.
 
-1. Before re-running, check whether the version already exists on [nuget.org](https://www.nuget.org/packages/OrasProject.Oras/). If it does, do not re-run the job; the package is already published, and a re-run would replace the release assets that match it. If it does not, download the `.nupkg` and `.sha256` from the release assets and keep them, then re-run the failed `release-nuget` job.
+1. Before re-running, check whether the version already exists on [nuget.org](https://www.nuget.org/packages/OrasProject.Oras/). If it does, do not re-run the job; the package is already published, and a re-run would replace the release assets that match it. If it does not, download the `.nupkg` and `.sha256` from the release assets as a backup, then re-run the failed `release-nuget` job.
 2. If the `NuGet login` step fails, check on nuget.org that the Trusted Publishing policy exists and is active, and that `NUGET_USER` matches the profile name of its creator. Fix the policy or the secret, then re-run the job.
 3. Re-running a release uses the workflow file at the tagged commit. Releases tagged before Trusted Publishing was adopted still authenticate with the legacy `NUGET_API_KEY` secret; if that secret has been removed, use the next step.
-4. As a last resort, an `orasproject` member can take the `.nupkg` kept in step 1 (or the release asset, if the job was not re-run), verify it against its `.sha256` file, and push it with a short-lived nuget.org API key scoped to `OrasProject.Oras`. Delete the API key afterwards.
+4. As a last resort, an `orasproject` member can publish the `.nupkg` currently attached to the GitHub release, so nuget.org and the release keep the same artifact. Verify it against the release's `.sha256` file, then push it with a short-lived nuget.org API key scoped to `OrasProject.Oras`, and delete the API key afterwards. If a failed re-run removed the release assets, first restore the backup from step 1 to the release (`gh release upload <tag> <nupkg> <sha256>`) and publish that.
 
 ## Retract Process
 
