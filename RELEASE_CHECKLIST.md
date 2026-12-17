@@ -26,11 +26,14 @@ This document describes the checklist to publish a release through the [GitHub r
 
 The one-time setup is done by a member of the `orasproject` organization on nuget.org:
 
-1. On nuget.org, open **Trusted Publishing** and add a policy owned by the `orasproject` organization with:
+1. On nuget.org, open **Trusted Publishing** and create a policy:
+   - **Policy Name:** any label, for example `oras-dotnet`
+   - **Package Owner:** `orasproject` (the policy applies to all packages owned by `orasproject`)
+   - **CI/CD Provider:** `GitHub Actions`
    - **Repository Owner:** `oras-project`
    - **Repository:** `oras-dotnet`
-   - **Workflow File:** `release-nuget.yml` (file name only)
-   - **Packages:** optionally scope the policy to `OrasProject.Oras`
+   - **Workflow File:** `release-nuget.yml` (file name only, without `.github/workflows/`)
+   - **Environment:** leave empty, because `release-nuget` does not use a GitHub Actions environment
 2. Set the `NUGET_USER` repository secret to the nuget.org profile name (not the email address) of the member who created the policy. nuget.org uses it to find the policy; it is not a credential.
 
 The policy stays active only while its creator is an active member of the `orasproject` organization. If the creator leaves, another member must create a new policy and update `NUGET_USER`.
