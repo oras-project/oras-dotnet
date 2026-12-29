@@ -13,6 +13,7 @@
 
 using OrasProject.Oras.Registry.Exceptions;
 using System;
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -61,12 +62,12 @@ public partial class Reference
     private static partial Regex RepositoryRegex();
 
     /// <summary>
-    /// tagRegexp checks the tag name.
-    /// The docker and OCI spec have the same regular expression.
-    /// Reference: https://github.com/opencontainers/distribution-spec/blob/v1.0.1/spec.md#pulling-manifests
+    /// Valid ASCII characters allowed after the first character of an OCI tag
+    /// (<c>[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}</c>).
+    /// Reference: https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md#pulling-manifests
     /// </summary>
-    [GeneratedRegex(@"^[\w][\w.-]{0,127}$", RegexOptions.Compiled)]
-    private static partial Regex TagRegex();
+    private static readonly SearchValues<char> _validTagCharacters = SearchValues.Create(
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-");
 
     /// <summary>
     /// Registry is the name of the registry. It is usually the domain name of the registry
@@ -258,7 +259,7 @@ public partial class Reference
         return TryParseReference(reference, out parsedReference, out string _);
     }
 
-    private static bool TryParseReference(string reference,
+    internal static bool TryParseReference(string reference,
                                             [NotNullWhen(true)] out Reference? parsedReference,
                                             out string error)
     {
@@ -461,7 +462,12 @@ public partial class Reference
             error = "Tag is null or empty";
             return false;
         }
-        if (!TagRegex().IsMatch(reference))
+
+        char first = reference[0];
+        bool validFirst = char.IsAsciiLetterOrDigit(first) || first == '_';
+        if (reference.Length > 128 ||
+            !validFirst ||
+            reference.AsSpan(1).ContainsAnyExcept(_validTagCharacters))
         {
             error = $"Invalid tag: {reference}";
             return false;

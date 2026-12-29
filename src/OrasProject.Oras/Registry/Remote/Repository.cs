@@ -384,7 +384,7 @@ public class Repository : IRepository
     /// <param name="reference"></param>
     internal Reference ParseReference(string reference)
     {
-        if (Reference.TryParse(reference, out var remoteReference))
+        if (Reference.TryParseReference(reference, out var remoteReference, out string error))
         {
             if (remoteReference.Registry != _opts.Reference.Registry || remoteReference.Repository != _opts.Reference.Repository)
             {
@@ -399,7 +399,7 @@ public class Repository : IRepository
             {
                 // Valid relative tags and digests never contain '/'. Surface the full
                 // reference parse error instead of stripping up to '@'.
-                _ = Reference.Parse(reference);
+                throw new InvalidReferenceException(error);
             }
 
             var index = reference.IndexOf('@');
