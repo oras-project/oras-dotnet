@@ -800,7 +800,7 @@ public class PackerTest
     [Theory]
     [InlineData("random")]
     [InlineData("application/json\n")]
-    public async Task PackManifestAsync_RejectsInvalidArtifactMediaType(string mediaType)
+    public async Task PackManifest_RejectsInvalidArtifactMediaTypeAsync(string mediaType)
     {
         var memoryTarget = new MemoryStore();
 
@@ -813,7 +813,7 @@ public class PackerTest
     }
 
     [Fact]
-    public async Task PackManifestAsync_RejectsNullConfigMediaType()
+    public async Task PackManifest_RejectsNullConfigMediaTypeAsync()
     {
         var memoryTarget = new MemoryStore();
         byte[] configBytes = "{}"u8.ToArray();
