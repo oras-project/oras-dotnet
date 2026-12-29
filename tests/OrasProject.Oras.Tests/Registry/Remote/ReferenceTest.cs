@@ -22,6 +22,8 @@ public class ReferenceTest
     [Theory]
     [InlineData("docker.io/repo", "registry-1.docker.io", "repo", "", "")]
     [InlineData("example.com/repo", "example.com", "repo", "", "")]
+    [InlineData("example.com/a0.b9_c__d---e/f-g", "example.com", "a0.b9_c__d---e/f-g", "", "")]
+    [InlineData("example.com/0/9", "example.com", "0/9", "", "")]
     [InlineData("example.com/repo:tag", "example.com", "repo", "tag", "")]
     [InlineData("example.com/repo@sha256:6c3c624b58dbbcd3c0dd82b4c53f04194d1247c6eebdaab7c610cf7d66709b3b",
         "example.com",
@@ -61,11 +63,47 @@ public class ReferenceTest
     [InlineData("example.com/InvalidRepo")]
     [InlineData("example.com/InvalidRepo:tag")]
     [InlineData("example.com/InvalidRepo@sha256:6c3c624b58dbbcd3c0dd82b4c53f04194d1247c6eebdaab7c610cf7d66709b3b")]
+    [InlineData("example.com/repo\n")]
+    [InlineData("example.com/a~b")]
+    [InlineData("example.com/r\u00E9po")]
+    [InlineData("example.com/a___b")]
+    [InlineData("example.com/a..b")]
+    [InlineData("example.com/a.-b")]
+    [InlineData("example.com/a//b")]
+    [InlineData("example.com/a/")]
+    [InlineData("example.com/a.")]
+    [InlineData("example.com/a_")]
+    [InlineData("example.com/a__")]
+    [InlineData("example.com/a-")]
+    [InlineData("example.com/.a")]
+    [InlineData("example.com/-a")]
+    [InlineData("example.com/_a")]
     [InlineData("example.com/repo:tag$$")]
     [InlineData("example.com/repo@sha256:6c3c624b58dbbcd3c0dd82b4c53f04194d1247c6eebdaab7c610cf7d66709b3b:tag")]
     [InlineData("example.com/repo@sha256:6c3c624b58dbbc$$")]
     public void Reference_NotValid(string referenceString)
     {
+        Assert.False(Reference.TryParse(referenceString, out Reference? parsed));
+        Assert.Null(parsed);
+        Assert.Throws<InvalidReferenceException>(() => Reference.Parse(referenceString));
+    }
+
+    [Fact]
+    public void Reference_NullInput_IsRejected()
+    {
+        Assert.False(Reference.TryParse(null!, out Reference? parsed));
+        Assert.Null(parsed);
+        Assert.Throws<InvalidReferenceException>(() => Reference.Parse(null!));
+    }
+
+    [Fact]
+    public void Reference_InvalidLongRepositoryName_RejectsPromptly()
+    {
+        string invalidRepo = new string('a', 64) + "!";
+        string referenceString = $"example.com/{invalidRepo}";
+
+        Assert.False(Reference.TryParse(referenceString, out Reference? parsed));
+        Assert.Null(parsed);
         Assert.Throws<InvalidReferenceException>(() => Reference.Parse(referenceString));
     }
 
