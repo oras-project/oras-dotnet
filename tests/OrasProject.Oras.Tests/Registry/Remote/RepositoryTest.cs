@@ -3277,6 +3277,50 @@ public class RepositoryTest(ITestOutputHelper iTestOutputHelper)
             exception.Message);
     }
 
+    [Theory]
+    [InlineData(
+        "localhost:5000/test:-invalid@" +
+        "sha256:6c3c624b58dbbcd3c0dd82b4c53f04194d1247c6eebdaab7c610cf7d66709b3b")]
+    [InlineData(
+        "localhost:5000/test:@" +
+        "sha256:6c3c624b58dbbcd3c0dd82b4c53f04194d1247c6eebdaab7c610cf7d66709b3b")]
+    [InlineData(
+        "other.registry.io/other:-invalid@" +
+        "sha256:6c3c624b58dbbcd3c0dd82b4c53f04194d1247c6eebdaab7c610cf7d66709b3b")]
+    public void Repository_ParseReference_MalformedFullDigestReference_Throws(string reference)
+    {
+        var repo = new Repository(new RepositoryOptions()
+        {
+            Reference = Reference.Parse("localhost:5000/test"),
+            Client = CustomClient(static (req, cancellationToken) => new HttpResponseMessage()
+            {
+                RequestMessage = req
+            }),
+            PlainHttp = true,
+        });
+
+        Assert.Throws<InvalidReferenceException>(() => repo.ParseReference(reference));
+    }
+
+    [Fact]
+    public void Repository_ParseReference_MixedCaseMatchingRegistry_Succeeds()
+    {
+        var repo = new Repository(new RepositoryOptions()
+        {
+            Reference = Reference.Parse("localhost:5000/test"),
+            Client = CustomClient(static (req, cancellationToken) => new HttpResponseMessage()
+            {
+                RequestMessage = req
+            }),
+            PlainHttp = true,
+        });
+
+        var parsed = repo.ParseReference("LOCALHOST:5000/test:latest");
+        Assert.Equal("localhost:5000", parsed.Registry);
+        Assert.Equal("test", parsed.Repository);
+        Assert.Equal("latest", parsed.Tag);
+    }
+
     /// <summary>
     /// Verifies that after GenerateDescriptorAsync computes the digest
     /// from the response body (when Docker-Content-Digest header is

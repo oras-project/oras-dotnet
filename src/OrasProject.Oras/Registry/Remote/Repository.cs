@@ -395,6 +395,13 @@ public class Repository : IRepository
         }
         else
         {
+            if (reference.Contains('/'))
+            {
+                // Valid relative tags and digests never contain '/'. Surface the full
+                // reference parse error instead of stripping up to '@'.
+                _ = Reference.Parse(reference);
+            }
+
             var index = reference.IndexOf('@');
             if (index != -1)
             {
