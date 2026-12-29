@@ -51,8 +51,11 @@ public class CalculateDigest
     [InlineData("md5:098f6bcd4621d373cade4e832627b4f6")] // MD5, unregistered digest
     [InlineData("sha1:3b8b5a6b79f6d1114a7b7e95b3e3bc74dd1b6a2a")] // SHA-1, unregistered digest
     [InlineData("multihash+base58:QmRZxt2b1FVZPNqd8hsiykDL3TdBDeTSPX9Kv46HmX4Gx8")] // Multihash, unregistered digest
+    [InlineData("foo.bar_baz-1+2:abcDEF0123=_-")]
     public void Validate_ThrowsException_ForUnregisteredAlgorithms(string invalidDigest)
     {
+        Assert.False(Digest.TryValidate(invalidDigest, out string error));
+        Assert.StartsWith("Unrecognized, unregistered or unsupported digest algorithm:", error);
         Assert.Throws<InvalidDigestException>(() => Digest.Validate(invalidDigest));
     }
 
@@ -61,11 +64,42 @@ public class CalculateDigest
     /// </summary>
     [Theory]
     [InlineData("")] // empty string
+    [InlineData(":abc")] // Missing algorithm
     [InlineData("sha256:")] // Missing encoded portion
+    [InlineData("sha256")] // Missing colon
     [InlineData("sha256+b64u!LCa0a2j_xo_5m0U8HTBBNBNCLXBkg7-g-YpeiGJm564")] // Invalid character in encoded portion
     [InlineData(" sha256:6c3c624b58dbbcd3c0dd82b4c53f04194d1247c6eebdaab7c610cf7d66709b3b")] // Space prefixed
+    [InlineData("SHA256:6c3c624b58dbbcd3c0dd82b4c53f04194d1247c6eebdaab7c610cf7d66709b3b")]
+    [InlineData("sha256+:abc")]
+    [InlineData("sha..256:abc")]
+    [InlineData("sha!256:abc")]
+    [InlineData("sha,256:abc")]
+    [InlineData("sha~256:abc")]
+    [InlineData("sha256:abc:def")]
+    [InlineData("sha256:6c3c624b58dbbcd3c0dd82b4c53f04194d1247c6eebdaab7c610cf7d66709b3b\n")]
+    [InlineData("sha256:abc\u00E9")]
     public void Validate_ThrowsException_ForInvalidDigestFormats(string invalidDigest)
     {
+        string expectedError = string.IsNullOrEmpty(invalidDigest)
+            ? "Digest is null or empty"
+            : $"Invalid digest: {invalidDigest}";
+
+        Assert.False(Digest.TryValidate(invalidDigest, out string error));
+        Assert.Equal(expectedError, error);
         Assert.Throws<InvalidDigestException>(() => Digest.Validate(invalidDigest));
+    }
+
+    [Fact]
+    public void Validate_ThrowsException_ForNullDigest()
+    {
+        Assert.False(Digest.TryValidate(null!, out string error));
+        Assert.Equal("Digest is null or empty", error);
+        Assert.Throws<InvalidDigestException>(() => Digest.Validate(null!));
+    }
+
+    [Fact]
+    public void ComputeSha256_ThrowsArgumentNullException_ForNullContent()
+    {
+        Assert.Throws<ArgumentNullException>(() => Digest.ComputeSha256(null!));
     }
 }
