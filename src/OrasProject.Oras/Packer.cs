@@ -17,10 +17,9 @@ using OrasProject.Oras.Exceptions;
 using OrasProject.Oras.Serialization;
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
-using System.Text.RegularExpressions;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -29,7 +28,7 @@ namespace OrasProject.Oras;
 /// <summary>
 /// Packer provides helpers to pack content into OCI image manifests.
 /// </summary>
-public static partial class Packer
+public static class Packer
 {
     /// <summary>
     /// ErrInvalidDateTimeFormat is returned
@@ -75,13 +74,14 @@ public static partial class Packer
     }
 
     /// <summary>
-    /// MediaTypeRegex checks the format of media types.
+    /// Valid ASCII characters allowed after the first character of an RFC 6838
+    /// type or subtype name (<c>[A-Za-z0-9!#$&amp;^_.+-]</c>).
     /// References:
     /// - https://github.com/opencontainers/image-spec/blob/v1.1.1/schema/defs-descriptor.json#L7
     /// - https://datatracker.ietf.org/doc/html/rfc6838#section-4.2
     /// </summary>
-    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}(\+json)?$", RegexOptions.Compiled)]
-    private static partial Regex MediaTypeRegex();
+    private static readonly SearchValues<char> _validMediaTypeNameCharacters = SearchValues.Create(
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$&^_.+-");
 
     /// <summary>
     /// PackManifest generates an OCI Image Manifest based on the given parameters
@@ -267,11 +267,29 @@ public static partial class Packer
     /// <exception cref="InvalidMediaTypeException"></exception>
     private static void ValidateMediaType(string mediaType)
     {
-        if (!MediaTypeRegex().IsMatch(mediaType))
+        if (!IsValidMediaType(mediaType))
         {
             throw new InvalidMediaTypeException($"{mediaType} is an invalid media type");
         }
     }
+
+    internal static bool IsValidMediaType(ReadOnlySpan<char> mediaType)
+    {
+        int slashIndex = mediaType.IndexOf('/');
+        if (slashIndex <= 0 || slashIndex == mediaType.Length - 1)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> type = mediaType[..slashIndex];
+        ReadOnlySpan<char> subtype = mediaType[(slashIndex + 1)..];
+        return IsValidRestrictedName(type) && IsValidRestrictedName(subtype);
+    }
+
+    private static bool IsValidRestrictedName(ReadOnlySpan<char> name) =>
+        name.Length <= 127 &&
+        char.IsAsciiLetterOrDigit(name[0]) &&
+        !name[1..].ContainsAnyExcept(_validMediaTypeNameCharacters);
 
     /// <summary>
     /// Push an empty configure with unknown media type to storage
