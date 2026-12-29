@@ -115,6 +115,10 @@ internal static class Digest
         ArgumentNullException.ThrowIfNull(content);
         Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
         SHA256.HashData(content, hash);
+#if NET9_0_OR_GREATER
+        return $"sha256:{Convert.ToHexStringLower(hash)}";
+#else
         return $"sha256:{Convert.ToHexString(hash).ToLowerInvariant()}";
+#endif
     }
 }
