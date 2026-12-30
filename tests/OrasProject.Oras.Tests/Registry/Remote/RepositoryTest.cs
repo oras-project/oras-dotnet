@@ -17,6 +17,7 @@ using OrasProject.Oras.Oci;
 using OrasProject.Oras.Registry;
 using OrasProject.Oras.Registry.Exceptions;
 using OrasProject.Oras.Registry.Remote;
+using OrasProject.Oras.Registry.Remote.Auth;
 using OrasProject.Oras.Registry.Remote.Exceptions;
 using System.Diagnostics;
 using System.Net;
@@ -1571,6 +1572,211 @@ public class RepositoryTest(ITestOutputHelper iTestOutputHelper)
             await store.GetBlobLocationAsync(blobDesc, cancellationToken));
 
         Assert.Contains("AllowAutoRedirect = false", exception.Message);
+    }
+
+    private const string _blobLocation = "https://storage.example.com/blob";
+
+    private static HttpResponseMessage BlobRedirect(HttpRequestMessage req, Descriptor target)
+    {
+        var res = new HttpResponseMessage(HttpStatusCode.TemporaryRedirect)
+        {
+            RequestMessage = req
+        };
+        res.Headers.Location = new Uri(_blobLocation);
+        res.Headers.Add(_dockerContentDigestHeader, target.Digest);
+        return res;
+    }
+
+    private static Descriptor BlobLocationTarget()
+    {
+        var blob = "hello world"u8.ToArray();
+        return new Descriptor
+        {
+            MediaType = "test",
+            Digest = ComputeSha256(blob),
+            Size = blob.Length
+        };
+    }
+
+    /// <summary>
+    /// BlobStore_GetBlobLocationAsync_WithOptions tests that custom headers are sent when the
+    /// location is requested through BlobStore and through IRepository.
+    /// </summary>
+    [Fact]
+    public async Task BlobStore_GetBlobLocationAsync_WithOptions()
+    {
+        var target = BlobLocationTarget();
+        var requests = new List<HttpRequestMessage>();
+        var repo = new Repository(new RepositoryOptions()
+        {
+            Reference = Reference.Parse("localhost:5000/test"),
+            Client = CustomClient((req, _) =>
+            {
+                requests.Add(req);
+                return BlobRedirect(req, target);
+            }),
+            PlainHttp = true,
+        });
+        IRepository repository = repo;
+        var options = new BlobLocationOptions
+        {
+            Headers = new Dictionary<string, IEnumerable<string>>
+            {
+                ["X-Custom-Header"] = ["custom-value"],
+                ["X-Multi-Header"] = ["first", "second"]
+            }
+        };
+
+        var fromStore = await new BlobStore(repo).GetBlobLocationAsync(target, options);
+        var fromRepository = await repository.GetBlobLocationAsync(target, options);
+
+        Assert.Equal(_blobLocation, fromStore?.ToString());
+        Assert.Equal(_blobLocation, fromRepository?.ToString());
+        Assert.Equal(2, requests.Count);
+        Assert.All(requests, req =>
+        {
+            Assert.Equal($"/v2/test/blobs/{target.Digest}", req.RequestUri?.AbsolutePath);
+            Assert.Equal(["custom-value"], req.Headers.GetValues("X-Custom-Header"));
+            Assert.Equal(["first", "second"], req.Headers.GetValues("X-Multi-Header"));
+        });
+    }
+
+    /// <summary>
+    /// BlobStore_GetBlobLocationAsync_WithOptions_AuthRetry tests that custom headers are kept
+    /// when the request is retried after a 401, and are not sent to the token endpoint.
+    /// </summary>
+    [Fact]
+    public async Task BlobStore_GetBlobLocationAsync_WithOptions_AuthRetry()
+    {
+        const string headerName = "X-Custom-Header";
+        var target = BlobLocationTarget();
+        // The default token cache is shared by the process, so use a host no other test uses.
+        var host = $"reg-{Guid.NewGuid():N}.example.com";
+        var requests = new List<(string Path, bool Authorized, bool HasHeader)>();
+
+        HttpResponseMessage Handler(HttpRequestMessage req, CancellationToken cancellationToken)
+        {
+            var path = req.RequestUri!.AbsolutePath;
+            var authorized = req.Headers.Authorization != null;
+            requests.Add((path, authorized, req.Headers.Contains(headerName)));
+            if (path == "/token")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    RequestMessage = req,
+                    Content = new StringContent("{\"access_token\":\"token\"}")
+                };
+            }
+            if (authorized)
+            {
+                return BlobRedirect(req, target);
+            }
+            var challenge = new HttpResponseMessage(HttpStatusCode.Unauthorized)
+            {
+                RequestMessage = req
+            };
+            challenge.Headers.WwwAuthenticate.Add(new AuthenticationHeaderValue(
+                "Bearer",
+                $"realm=\"https://{host}/token\",service=\"registry\"," +
+                "scope=\"repository:test:pull\""));
+            return challenge;
+        }
+
+        using var httpClient = new HttpClient(CustomHandler(Handler).Object);
+        var repo = new Repository(new RepositoryOptions()
+        {
+            Reference = Reference.Parse($"{host}/test"),
+            Client = new Client(httpClient, httpClient, credentialProvider: null, cache: null),
+        });
+        var options = new BlobLocationOptions
+        {
+            Headers = new Dictionary<string, IEnumerable<string>>
+            {
+                [headerName] = ["custom-value"]
+            }
+        };
+
+        var uri = await repo.GetBlobLocationAsync(target, options);
+
+        Assert.Equal(_blobLocation, uri?.ToString());
+        var blobPath = $"/v2/test/blobs/{target.Digest}";
+        Assert.Equal(
+            [(blobPath, false, true), ("/token", false, false), (blobPath, true, true)],
+            requests);
+    }
+
+    /// <summary>
+    /// BlobStore_GetBlobLocationAsync_WithOptions_CustomHeadersAndHost tests that a header also
+    /// set in Client.CustomHeaders is sent with both values, and that a Host header does not change
+    /// the server that is contacted.
+    /// </summary>
+    [Fact]
+    public async Task BlobStore_GetBlobLocationAsync_WithOptions_CustomHeadersAndHost()
+    {
+        var target = BlobLocationTarget();
+        HttpRequestMessage? request = null;
+        using var httpClient = new HttpClient(CustomHandler((req, _) =>
+        {
+            request = req;
+            return BlobRedirect(req, target);
+        }).Object);
+        var client = new Client(httpClient, httpClient, credentialProvider: null, cache: null);
+        client.CustomHeaders["X-Custom-Header"] = ["from-client"];
+        var repo = new Repository(new RepositoryOptions()
+        {
+            Reference = Reference.Parse("registry.example.com/test"),
+            Client = client,
+        });
+        var options = new BlobLocationOptions
+        {
+            Headers = new Dictionary<string, IEnumerable<string>>
+            {
+                ["X-Custom-Header"] = ["from-request"],
+                ["Host"] = ["other.example.com"]
+            }
+        };
+
+        await repo.GetBlobLocationAsync(target, options);
+
+        Assert.NotNull(request);
+        Assert.Equal(["from-request", "from-client"], request.Headers.GetValues("X-Custom-Header"));
+        Assert.Equal("other.example.com", request.Headers.Host);
+        Assert.Equal("registry.example.com", request.RequestUri?.Host);
+    }
+
+    /// <summary>
+    /// BlobStore_GetBlobLocationAsync_WithOptions_Invalid tests that null options and invalid
+    /// headers are rejected before a request is sent.
+    /// </summary>
+    [Theory]
+    [InlineData(null, null, typeof(ArgumentNullException))]
+    [InlineData("Content-Type", "text/plain", typeof(InvalidOperationException))]
+    [InlineData("X-Custom-Header", "value\r\nX-Injected: true", typeof(FormatException))]
+    public async Task BlobStore_GetBlobLocationAsync_WithOptions_Invalid(
+        string? name, string? value, Type expectedException)
+    {
+        var target = BlobLocationTarget();
+        var requestSent = false;
+        var repo = new Repository(new RepositoryOptions()
+        {
+            Reference = Reference.Parse("localhost:5000/test"),
+            Client = CustomClient((req, _) =>
+            {
+                requestSent = true;
+                return BlobRedirect(req, target);
+            }),
+            PlainHttp = true,
+        });
+        var options = name == null ? null : new BlobLocationOptions
+        {
+            Headers = new Dictionary<string, IEnumerable<string>> { [name] = [value!] }
+        };
+
+        await Assert.ThrowsAsync(
+            expectedException,
+            () => repo.GetBlobLocationAsync(target, options!));
+
+        Assert.False(requestSent);
     }
 
     /// <summary>

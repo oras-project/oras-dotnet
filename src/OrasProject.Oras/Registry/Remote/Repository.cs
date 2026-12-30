@@ -61,6 +61,33 @@ public class Repository : IRepository
         => await ((IBlobLocationProvider)Blobs).GetBlobLocationAsync(descriptor, cancellationToken).ConfigureAwait(false);
 
     /// <summary>
+    /// GetBlobLocationAsync retrieves the location URL for the specified blob with additional
+    /// options.
+    /// </summary>
+    /// <param name="descriptor">The descriptor of the blob to locate</param>
+    /// <param name="options">Options for the blob location operation.</param>
+    /// <param name="cancellationToken">The cancellation token</param>
+    /// <returns>
+    /// The location URL of the blob, or null if the registry returns the content directly
+    /// </returns>
+    /// <exception cref="ArgumentNullException">
+    /// Thrown when <paramref name="options"/> is null
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when a custom header is a content header.
+    /// </exception>
+    /// <exception cref="FormatException">
+    /// Thrown when a custom header name or value has an invalid format.
+    /// </exception>
+    public async Task<Uri?> GetBlobLocationAsync(
+        Descriptor descriptor,
+        BlobLocationOptions options,
+        CancellationToken cancellationToken = default)
+        => await ((IBlobLocationProvider)Blobs)
+            .GetBlobLocationAsync(descriptor, options, cancellationToken)
+            .ConfigureAwait(false);
+
+    /// <summary>
     /// Gets the options used to access the remote repository.
     /// </summary>
     public RepositoryOptions Options => _opts;

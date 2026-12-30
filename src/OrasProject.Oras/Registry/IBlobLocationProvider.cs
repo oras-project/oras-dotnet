@@ -11,6 +11,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+using OrasProject.Oras.Content;
 using OrasProject.Oras.Exceptions;
 using OrasProject.Oras.Oci;
 using OrasProject.Oras.Registry.Remote.Exceptions;
@@ -50,4 +51,43 @@ public interface IBlobLocationProvider
     /// <exception cref="NotFoundException">Thrown when the blob is not found</exception>
     /// <exception cref="ResponseException">Thrown when the request fails</exception>
     Task<Uri?> GetBlobLocationAsync(Descriptor target, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// GetBlobLocationAsync retrieves the location URL for a blob without downloading its content,
+    /// with additional options.
+    ///
+    /// Returns null if the registry returns the content directly (HTTP 200) instead of a redirect.
+    ///
+    /// Reference: https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md#pulling-blobs
+    /// </summary>
+    /// <param name="target">The descriptor identifying the blob</param>
+    /// <param name="options">
+    /// Options for the blob location operation. The default interface implementation ignores this
+    /// parameter and forwards to <see cref="GetBlobLocationAsync(Descriptor, CancellationToken)"/>;
+    /// concrete implementations may override this overload to honor the provided options (for
+    /// example, to apply custom headers).
+    /// </param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>
+    /// The blob location URL if a redirect is returned, otherwise null.
+    /// See <see cref="GetBlobLocationAsync(Descriptor, CancellationToken)"/> for how a relative
+    /// Location header is resolved.
+    /// </returns>
+    /// <remarks>
+    /// The default implementation of this overload does not apply <paramref name="options"/> and
+    /// instead delegates to <see cref="GetBlobLocationAsync(Descriptor, CancellationToken)"/>.
+    /// Callers should not assume that options are respected unless the concrete implementation
+    /// overrides this method.
+    /// </remarks>
+    /// <exception cref="ArgumentException">
+    /// Thrown when the provided HttpClient has AllowAutoRedirect enabled
+    /// </exception>
+    /// <exception cref="HttpIOException">Thrown when the response is invalid</exception>
+    /// <exception cref="NotFoundException">Thrown when the blob is not found</exception>
+    /// <exception cref="ResponseException">Thrown when the request fails</exception>
+    Task<Uri?> GetBlobLocationAsync(
+        Descriptor target,
+        BlobLocationOptions options,
+        CancellationToken cancellationToken = default)
+        => GetBlobLocationAsync(target, cancellationToken);
 }

@@ -80,6 +80,18 @@ public static class GetBlobLocation
             // In this case, you should use the regular FetchAsync method
             await using var stream = await repo.Blobs.FetchAsync(descriptor);
         }
+
+        // To send custom headers with the request, pass BlobLocationOptions.
+        // The headers are sent to the registry only, not to the returned location URL.
+        var options = new BlobLocationOptions
+        {
+            Headers = new Dictionary<string, IEnumerable<string>>
+            {
+                // Add a correlation ID for distributed tracing
+                { "X-Correlation-Id", new[] { Guid.NewGuid().ToString() } }
+            }
+        };
+        var locationUrlWithHeaders = await repo.GetBlobLocationAsync(descriptor, options);
     }
 }
 #endregion
