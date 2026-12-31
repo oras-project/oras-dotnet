@@ -281,7 +281,48 @@ public class BlobStore(Repository repository) : IBlobStore, IBlobLocationProvide
     /// <exception cref="NotFoundException">Thrown when the blob is not found</exception>
     /// <exception cref="Exceptions.ResponseException">Thrown when the request fails</exception>
     public async Task<Uri?> GetBlobLocationAsync(Descriptor target, CancellationToken cancellationToken = default)
+        => await GetBlobLocationAsync(target, new BlobLocationOptions(), cancellationToken)
+            .ConfigureAwait(false);
+
+    /// <summary>
+    /// GetBlobLocationAsync retrieves the location URL for a blob without downloading its content,
+    /// with additional options.
+    /// This method makes an authenticated request without following redirects to capture the
+    /// location URL.
+    ///
+    /// Returns null if the registry returns the content directly (HTTP 200) instead of a redirect.
+    ///
+    /// Reference: https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md#pulling-blobs
+    /// </summary>
+    /// <param name="target">The descriptor identifying the blob</param>
+    /// <param name="options">Options for the blob location operation.</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>
+    /// The blob location URL if a redirect is returned, otherwise null.
+    /// A relative Location header is resolved against the request URI, which may yield a URL on the
+    /// registry host that requires registry credentials rather than a direct storage backend URL.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">
+    /// Thrown when <paramref name="options"/> is null
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// Thrown when the provided HttpClient has AllowAutoRedirect enabled
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when a custom header is a content header.
+    /// </exception>
+    /// <exception cref="FormatException">
+    /// Thrown when a custom header name or value has an invalid format.
+    /// </exception>
+    /// <exception cref="HttpIOException">Thrown when the response is invalid</exception>
+    /// <exception cref="NotFoundException">Thrown when the blob is not found</exception>
+    /// <exception cref="Exceptions.ResponseException">Thrown when the request fails</exception>
+    public async Task<Uri?> GetBlobLocationAsync(
+        Descriptor target,
+        BlobLocationOptions options,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(options);
         ScopeManager.SetActionsForRepository(
             Repository.Options.Client,
             Repository.Options.Reference,
@@ -290,7 +331,7 @@ public class BlobStore(Repository repository) : IBlobStore, IBlobLocationProvide
         var remoteReference = Repository.ParseReferenceFromDigest(target.Digest);
         var url = new UriFactory(remoteReference, Repository.Options.PlainHttp).BuildRepositoryBlob();
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        using var request = new HttpRequestMessage(HttpMethod.Get, url).AddHeaders(options.Headers);
         using var response = await Repository.Options.Client.SendAsync(
             request,
             partitionId: Repository.Options.PartitionId,
