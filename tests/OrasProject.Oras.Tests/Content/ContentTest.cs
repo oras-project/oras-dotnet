@@ -67,7 +67,7 @@ public class CalculateDigest
     [InlineData(":abc")] // Missing algorithm
     [InlineData("sha256:")] // Missing encoded portion
     [InlineData("sha256")] // Missing colon
-    [InlineData("sha256+b64u!LCa0a2j_xo_5m0U8HTBBNBNCLXBkg7-g-YpeiGJm564")] // Invalid character in encoded portion
+    [InlineData("sha256+b64u!LCa0a2j_xo_5m0U8HTBBNBNCLXBkg7-g-YpeiGJm564")] // Missing colon with invalid separator
     [InlineData(" sha256:6c3c624b58dbbcd3c0dd82b4c53f04194d1247c6eebdaab7c610cf7d66709b3b")] // Space prefixed
     [InlineData("SHA256:6c3c624b58dbbcd3c0dd82b4c53f04194d1247c6eebdaab7c610cf7d66709b3b")]
     [InlineData("sha256+:abc")]
@@ -76,6 +76,10 @@ public class CalculateDigest
     [InlineData("sha,256:abc")]
     [InlineData("sha~256:abc")]
     [InlineData("sha256:abc:def")]
+    [InlineData("sha256:a/b")]
+    [InlineData("sha256:../abc")]
+    [InlineData("sha256:a%2fb")]
+    [InlineData("sha256:a b")]
     [InlineData("sha256:6c3c624b58dbbcd3c0dd82b4c53f04194d1247c6eebdaab7c610cf7d66709b3b\n")]
     [InlineData("sha256:abc\u00E9")]
     public void Validate_ThrowsException_ForInvalidDigestFormats(string invalidDigest)
