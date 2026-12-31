@@ -55,7 +55,8 @@ public class ResponseException : HttpRequestException
     /// </summary>
     /// <remarks>
     /// This is a copy, so it stays available after the response is disposed. Header names are
-    /// case-insensitive. Content headers, such as <c>Content-Type</c>, are not included.
+    /// case-insensitive. Headers that .NET treats as content headers, such as <c>Content-Type</c>
+    /// and <c>Allow</c>, are not included.
     /// <para>
     /// The headers come from the server that sent the failed response, which is not always the
     /// registry. It can be the token service if a token request failed, or another server, such as
