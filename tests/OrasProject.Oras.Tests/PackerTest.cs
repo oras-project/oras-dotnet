@@ -758,4 +758,87 @@ public class PackerTest
         Assert.Contains("org.example+custom/key+1", rawJson);
         Assert.Contains("value+with+plus", rawJson);
     }
+
+    [Theory]
+    [InlineData("a/b")]
+    [InlineData("application/vnd.oci.image.manifest.v1+json")]
+    [InlineData("application/vnd.test!#$&^_.+-09")]
+    public void IsValidMediaType_AcceptsValidMediaTypes(string mediaType)
+    {
+        Assert.True(Packer.IsValidMediaType(mediaType));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("random")]
+    [InlineData("/json")]
+    [InlineData("application/")]
+    [InlineData("application/a/b")]
+    [InlineData("application/json\n")]
+    [InlineData("-application/json")]
+    [InlineData("application/-json")]
+    [InlineData("application/js\u00E9n")]
+    [InlineData("application/json; charset=utf-8")]
+    public void IsValidMediaType_RejectsInvalidMediaTypes(string mediaType)
+    {
+        Assert.False(Packer.IsValidMediaType(mediaType));
+    }
+
+    [Fact]
+    public void IsValidMediaType_Enforces127CharTypeAndSubtypeLimits()
+    {
+        string maxName = new('a', 127);
+        string tooLongName = new('a', 128);
+        string tooLongJsonSubtype = new string('a', 123) + "+json";
+
+        Assert.True(Packer.IsValidMediaType($"{maxName}/{maxName}"));
+        Assert.False(Packer.IsValidMediaType($"{tooLongName}/json"));
+        Assert.False(Packer.IsValidMediaType($"application/{tooLongName}"));
+        Assert.False(Packer.IsValidMediaType($"application/{tooLongJsonSubtype}"));
+    }
+
+    [Theory]
+    [InlineData(Packer.ManifestVersion.Version1_0, "random")]
+    [InlineData(Packer.ManifestVersion.Version1_0, "application/json\n")]
+    [InlineData(Packer.ManifestVersion.Version1_1, "random")]
+    [InlineData(Packer.ManifestVersion.Version1_1, "application/json\n")]
+    public async Task PackManifest_RejectsInvalidArtifactMediaTypeAsync(
+        Packer.ManifestVersion version,
+        string mediaType)
+    {
+        var memoryTarget = new MemoryStore();
+
+        await Assert.ThrowsAsync<InvalidMediaTypeException>(() =>
+            Packer.PackManifestAsync(
+                memoryTarget,
+                version,
+                mediaType,
+                new PackManifestOptions()));
+    }
+
+    [Theory]
+    [InlineData(Packer.ManifestVersion.Version1_0, null)]
+    [InlineData(Packer.ManifestVersion.Version1_0, "random")]
+    [InlineData(Packer.ManifestVersion.Version1_1, null)]
+    [InlineData(Packer.ManifestVersion.Version1_1, "random")]
+    public async Task PackManifest_RejectsInvalidConfigMediaTypeAsync(
+        Packer.ManifestVersion version,
+        string? mediaType)
+    {
+        var memoryTarget = new MemoryStore();
+        byte[] configBytes = "{}"u8.ToArray();
+        var configDesc = new Descriptor
+        {
+            MediaType = mediaType!,
+            Digest = Digest.ComputeSha256(configBytes),
+            Size = configBytes.Length
+        };
+
+        await Assert.ThrowsAsync<InvalidMediaTypeException>(() =>
+            Packer.PackManifestAsync(
+                memoryTarget,
+                version,
+                "application/vnd.test",
+                new PackManifestOptions { Config = configDesc }));
+    }
 }
