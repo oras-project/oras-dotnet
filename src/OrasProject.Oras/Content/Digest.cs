@@ -13,31 +13,20 @@
 
 using OrasProject.Oras.Content.Exceptions;
 using System;
-using System.Collections.Generic;
+using System.Buffers;
 using System.Security.Cryptography;
-using System.Text.RegularExpressions;
 
 namespace OrasProject.Oras.Content;
 
-internal static partial class Digest
+internal static class Digest
 {
-    // Regular expression pattern for validating digest strings
-    // The pattern matches the following format:
-    // <algorithm>:<base64url-encoded digest>
-    // Explanation:
-    // - ^[a-z0-9]+: The algorithm part, consisting of lowercase letters
-    //          and digits, followed by a colon.
-    // - (?:[.+_-][a-z0-9]+)*: Optional segments of a dot, plus, underscore,
-    //           or hyphen followed by lowercase letters and digits.
-    // - :[a-zA-Z0-9=_-]+$: The digest part, consisting of base64url-encoded
-    //          characters (letters, digits, equals, underscore, hyphen).
-    // For more details, refer to the distribution specification:
-    // https://github.com/opencontainers/image-spec/blob/v1.1.1/descriptor.md#digests
-    [GeneratedRegex(@"^[a-z0-9]+(?:[.+_-][a-z0-9]+)*:[a-zA-Z0-9=_-]+$", RegexOptions.Compiled)]
-    private static partial Regex DigestRegex();
-
-    // List of registered and supported algorithms as per the specification
-    private static readonly HashSet<string> _supportedAlgorithms = ["sha256", "sha512"];
+    // Valid characters for the encoded portion of an OCI digest:
+    // digest    ::= algorithm ":" encoded
+    // algorithm ::= [a-z0-9]+ ( [.+_-] [a-z0-9]+ )*
+    // encoded   ::= [a-zA-Z0-9=_-]+
+    // Reference: https://github.com/opencontainers/image-spec/blob/v1.1.1/descriptor.md#digests
+    private static readonly SearchValues<char> _validEncodedCharacters = SearchValues.Create(
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789=_-");
 
     /// <summary>
     /// Verifies the digest header and throws an exception if it is invalid.
@@ -58,14 +47,23 @@ internal static partial class Digest
             return false;
         }
 
-        if (!DigestRegex().IsMatch(digest))
+        ReadOnlySpan<char> span = digest.AsSpan();
+        int colonIndex = span.IndexOf(':');
+        if (colonIndex <= 0 || colonIndex == span.Length - 1)
         {
             error = $"Invalid digest: {digest}";
             return false;
         }
 
-        var algorithm = digest.Split(':')[0];
-        if (!_supportedAlgorithms.Contains(algorithm))
+        ReadOnlySpan<char> algorithm = span[..colonIndex];
+        ReadOnlySpan<char> encoded = span[(colonIndex + 1)..];
+        if (!IsValidAlgorithm(algorithm) || encoded.ContainsAnyExcept(_validEncodedCharacters))
+        {
+            error = $"Invalid digest: {digest}";
+            return false;
+        }
+
+        if (!algorithm.SequenceEqual("sha256") && !algorithm.SequenceEqual("sha512"))
         {
             error = $"Unrecognized, unregistered or unsupported digest algorithm: {algorithm}";
             return false;
@@ -75,6 +73,38 @@ internal static partial class Digest
         return true;
     }
 
+    private static bool IsValidAlgorithm(ReadOnlySpan<char> algorithm)
+    {
+        int i = 0;
+        while (true)
+        {
+            if (i == algorithm.Length || !IsAsciiLowerOrDigit(algorithm[i]))
+            {
+                return false;
+            }
+
+            while (i < algorithm.Length && IsAsciiLowerOrDigit(algorithm[i]))
+            {
+                i++;
+            }
+
+            if (i == algorithm.Length)
+            {
+                return true;
+            }
+
+            if (algorithm[i] is not ('.' or '+' or '_' or '-'))
+            {
+                return false;
+            }
+
+            i++;
+        }
+    }
+
+    private static bool IsAsciiLowerOrDigit(char c) =>
+        char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c);
+
     /// <summary>
     /// Generates a SHA-256 digest from a byte array.
     /// </summary>
@@ -82,8 +112,13 @@ internal static partial class Digest
     /// <returns></returns>
     internal static string ComputeSha256(byte[] content)
     {
-        var hash = SHA256.HashData(content);
-        var output = $"sha256:{Convert.ToHexString(hash)}";
-        return output.ToLower();
+        ArgumentNullException.ThrowIfNull(content);
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        SHA256.HashData(content, hash);
+#if NET9_0_OR_GREATER
+        return $"sha256:{Convert.ToHexStringLower(hash)}";
+#else
+        return $"sha256:{Convert.ToHexString(hash).ToLowerInvariant()}";
+#endif
     }
 }
