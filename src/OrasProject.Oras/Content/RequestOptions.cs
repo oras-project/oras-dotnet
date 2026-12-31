@@ -33,6 +33,23 @@ public abstract class RequestOptions
     /// <remarks>
     /// This property is only honored by HTTP-based registry implementations.
     /// Non-HTTP implementations (e.g., local OCI layout stores) will ignore this property.
+    /// <para>
+    /// A <c>Host</c> header replaces the host name sent to the registry, but does not change the
+    /// server that is contacted. Over HTTPS it is also used as the server name for TLS, including
+    /// certificate validation. Do not set it from untrusted input.
+    /// </para>
+    /// <para>
+    /// If a header is also set in
+    /// <see cref="global::OrasProject.Oras.Registry.Remote.Auth.Client.CustomHeaders"/>, both
+    /// values are sent, with the value from this property first. Do not set a header that accepts
+    /// only one value, such as <c>Host</c> or <c>Authorization</c>, in both places.
+    /// </para>
+    /// <para>
+    /// If a fetch or resolve request is redirected, for example to a storage server, the HTTP
+    /// client may send these headers to the redirect target as well. By default, .NET removes only
+    /// <c>Authorization</c>. A <c>Host</c> header can make the redirected request fail. Do not put
+    /// secrets meant only for the registry in other headers.
+    /// </para>
     /// </remarks>
     public IDictionary<string, IEnumerable<string>>? Headers { get; set; }
 }
