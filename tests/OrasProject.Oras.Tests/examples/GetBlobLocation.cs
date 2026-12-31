@@ -91,7 +91,11 @@ public static class GetBlobLocation
                 { "X-Correlation-Id", new[] { Guid.NewGuid().ToString() } }
             }
         };
+        // The result is the same as above: a location URL, or null if there is no redirect.
         var locationUrlWithHeaders = await repo.GetBlobLocationAsync(descriptor, options);
+        Console.WriteLine(locationUrlWithHeaders != null
+            ? "Registry returned a blob location"
+            : "Registry returned the blob content directly");
     }
 }
 #endregion

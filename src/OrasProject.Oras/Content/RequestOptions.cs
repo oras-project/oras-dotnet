@@ -44,6 +44,12 @@ public abstract class RequestOptions
     /// values are sent, with the value from this property first. Do not set a header that accepts
     /// only one value, such as <c>Host</c> or <c>Authorization</c>, in both places.
     /// </para>
+    /// <para>
+    /// If a fetch or resolve request is redirected, for example to a storage server, the HTTP
+    /// client may send these headers to the redirect target as well. By default, .NET removes only
+    /// <c>Authorization</c>. A <c>Host</c> header can make the redirected request fail. Do not put
+    /// secrets meant only for the registry in other headers.
+    /// </para>
     /// </remarks>
     public IDictionary<string, IEnumerable<string>>? Headers { get; set; }
 }

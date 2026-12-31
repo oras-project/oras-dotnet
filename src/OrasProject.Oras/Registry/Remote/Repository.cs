@@ -73,12 +73,18 @@ public class Repository : IRepository
     /// <exception cref="ArgumentNullException">
     /// Thrown when <paramref name="options"/> is null
     /// </exception>
+    /// <exception cref="ArgumentException">
+    /// Thrown when the provided HttpClient has AllowAutoRedirect enabled
+    /// </exception>
     /// <exception cref="InvalidOperationException">
     /// Thrown when a custom header is a content header.
     /// </exception>
     /// <exception cref="FormatException">
     /// Thrown when a custom header name or value has an invalid format.
     /// </exception>
+    /// <exception cref="HttpIOException">Thrown when the response is invalid</exception>
+    /// <exception cref="NotFoundException">Thrown when the blob is not found</exception>
+    /// <exception cref="ResponseException">Thrown when the request fails</exception>
     public async Task<Uri?> GetBlobLocationAsync(
         Descriptor descriptor,
         BlobLocationOptions options,
