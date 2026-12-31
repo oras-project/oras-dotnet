@@ -1780,6 +1780,76 @@ public class RepositoryTest(ITestOutputHelper iTestOutputHelper)
     }
 
     /// <summary>
+    /// BlobStore_GetBlobLocationAsync_WithOptions_Unauthorized tests that the registry's challenge
+    /// is available from the exception when the request already has an Authorization header, in
+    /// which case no token is requested.
+    /// </summary>
+    [Fact]
+    public async Task BlobStore_GetBlobLocationAsync_WithOptions_Unauthorized()
+    {
+        const string challenge =
+            "Bearer realm=\"https://auth.example.com/token\",service=\"registry\"," +
+            "scope=\"repository:test:pull\",error=\"invalid_token\"";
+        var target = BlobLocationTarget();
+        var requests = new List<HttpRequestMessage>();
+        using var httpClient = new HttpClient(CustomHandler((req, _) =>
+        {
+            requests.Add(req);
+            return new HttpResponseMessage(HttpStatusCode.Unauthorized)
+            {
+                RequestMessage = req,
+                Headers = { { "WWW-Authenticate", challenge } }
+            };
+        }).Object);
+        IRepository repo = new Repository(new RepositoryOptions()
+        {
+            Reference = Reference.Parse("registry.example.com/test"),
+            Client = new Client(httpClient, httpClient, credentialProvider: null, cache: null),
+        });
+        var options = new BlobLocationOptions
+        {
+            Headers = new Dictionary<string, IEnumerable<string>>
+            {
+                ["Authorization"] = ["Bearer expired-token"]
+            }
+        };
+
+        var exception = await Assert.ThrowsAsync<ResponseException>(
+            () => repo.GetBlobLocationAsync(target, options));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, exception.StatusCode);
+        Assert.Equal([challenge], exception.ResponseHeaders["WWW-Authenticate"]);
+        var request = Assert.Single(requests);
+        Assert.Equal("Bearer expired-token", request.Headers.Authorization?.ToString());
+    }
+
+    /// <summary>
+    /// Repository_ResolveAsync_TooManyRequests tests that Retry-After is available from the
+    /// exception when the registry limits requests.
+    /// </summary>
+    [Fact]
+    public async Task Repository_ResolveAsync_TooManyRequests()
+    {
+        IRepository repo = new Repository(new RepositoryOptions()
+        {
+            Reference = Reference.Parse("localhost:5000/test"),
+            Client = CustomClient((req, _) => new HttpResponseMessage
+            {
+                StatusCode = HttpStatusCode.TooManyRequests,
+                RequestMessage = req,
+                Headers = { { "Retry-After", "30" } }
+            }),
+            PlainHttp = true,
+        });
+
+        var exception = await Assert.ThrowsAsync<ResponseException>(
+            () => repo.ResolveAsync("latest"));
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, exception.StatusCode);
+        Assert.Equal(["30"], exception.ResponseHeaders["Retry-After"]);
+    }
+
+    /// <summary>
     /// BlobStore_PushAsync tests the PushAsync method of the BlobStore.
     /// </summary>
     /// <returns></returns>

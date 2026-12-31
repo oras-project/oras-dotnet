@@ -13,9 +13,11 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json.Serialization;
 using OrasProject.Oras.Serialization;
@@ -47,6 +49,41 @@ public class ResponseException : HttpRequestException
     /// Gets the list of errors returned in the response.
     /// </summary>
     public IList<Error>? Errors { get; }
+
+    /// <summary>
+    /// Gets the HTTP headers returned in the response, or an empty dictionary if there were none.
+    /// </summary>
+    /// <remarks>
+    /// This is a copy, so it stays available after the response is disposed. Header names are
+    /// case-insensitive. Headers that .NET treats as content headers, such as <c>Content-Type</c>
+    /// and <c>Allow</c>, are not included.
+    /// <para>
+    /// The headers come from the server that sent the failed response, which is not always the
+    /// registry. It can be the token service if a token request failed, or another server, such as
+    /// a storage server, if the HTTP client followed a redirect. Use <see cref="RequestUri"/> to
+    /// tell them apart.
+    /// </para>
+    /// <para>
+    /// Header values can be sensitive, so they are not included in <see cref="Message"/>. Take care
+    /// when logging them, including with loggers that record every public property of an exception.
+    /// </para>
+    /// <para>
+    /// A 404 response is usually reported as
+    /// <see cref="global::OrasProject.Oras.Exceptions.NotFoundException"/>, which does not provide
+    /// the response headers.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// Reading how long to wait before retrying:
+    /// <code>
+    /// if (exception.ResponseHeaders.TryGetValue("Retry-After", out var values) &amp;&amp;
+    ///     RetryConditionHeaderValue.TryParse(values.FirstOrDefault(), out var retryAfter))
+    /// {
+    ///     // Use retryAfter.Delta or retryAfter.Date, depending on what the server sent.
+    /// }
+    /// </code>
+    /// </example>
+    public IReadOnlyDictionary<string, IEnumerable<string>> ResponseHeaders { get; }
 
     private readonly string _formattedMessage;
 
@@ -95,6 +132,7 @@ public class ResponseException : HttpRequestException
         var request = response.RequestMessage;
         Method = request?.Method;
         RequestUri = request?.RequestUri;
+        ResponseHeaders = CopyHeaders(response.Headers);
         IList<Error>? errors = null;
 
         if (responseBody != null)
@@ -112,6 +150,20 @@ public class ResponseException : HttpRequestException
 
         Errors = errors;
         _formattedMessage = FormatMessage(message);
+    }
+
+    /// <summary>
+    /// Copies the headers into a read-only dictionary with case-insensitive names.
+    /// </summary>
+    private static ReadOnlyDictionary<string, IEnumerable<string>> CopyHeaders(
+        HttpResponseHeaders headers)
+    {
+        var copy = new Dictionary<string, IEnumerable<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var header in headers)
+        {
+            copy[header.Key] = Array.AsReadOnly(header.Value.ToArray());
+        }
+        return new ReadOnlyDictionary<string, IEnumerable<string>>(copy);
     }
 
     /// <summary>
