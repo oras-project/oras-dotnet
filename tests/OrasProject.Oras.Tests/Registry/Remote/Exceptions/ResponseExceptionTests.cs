@@ -390,4 +390,62 @@ public class ResponseExceptionTests
             Assert.Contains("SERVER_ERROR: internal server error", exception.Message);
         }
     }
+
+    [Fact]
+    public void ResponseException_ResponseHeaders_AreCopiedFromResponse()
+    {
+        // Arrange
+        var response = new HttpResponseMessage(HttpStatusCode.Unauthorized)
+        {
+            Content = new StringContent("{}")
+        };
+        response.Headers.Add("X-Request-Id", "original");
+        string[] challenges =
+        [
+            "Bearer realm=\"https://example.com/token\"",
+            "Basic realm=\"example\""
+        ];
+        response.Headers.Add("WWW-Authenticate", challenges);
+
+        // Act
+        var exception = new ResponseException(response, "{}");
+        response.Headers.Remove("X-Request-Id");
+        response.Headers.Add("X-Added-Later", "value");
+        response.Dispose();
+
+        // Assert
+        Assert.Equal(2, exception.ResponseHeaders.Count);
+        Assert.Equal(["original"], exception.ResponseHeaders["x-request-id"]);
+        Assert.Equal(challenges, exception.ResponseHeaders["www-authenticate"]);
+        Assert.False(exception.ResponseHeaders.ContainsKey("Content-Type"));
+    }
+
+    [Fact]
+    public void ResponseException_ResponseHeaders_WithNoHeaders_IsEmpty()
+    {
+        using var response = new HttpResponseMessage(HttpStatusCode.InternalServerError);
+
+        var exception = new ResponseException(response);
+
+        Assert.Empty(exception.ResponseHeaders);
+    }
+
+    [Fact]
+    public void ResponseException_ResponseHeaders_AreNotInMessage()
+    {
+        // Arrange
+        using var response = new HttpResponseMessage(HttpStatusCode.Unauthorized)
+        {
+            RequestMessage = new HttpRequestMessage(HttpMethod.Get, "https://example.com/v2/")
+        };
+        response.Headers.Add("Set-Cookie", "session=sensitive-value");
+
+        // Act
+        var exception = new ResponseException(response, null, "custom message");
+
+        // Assert
+        Assert.Equal(["session=sensitive-value"], exception.ResponseHeaders["Set-Cookie"]);
+        Assert.DoesNotContain("sensitive-value", exception.Message);
+        Assert.DoesNotContain("sensitive-value", exception.ToString());
+    }
 }

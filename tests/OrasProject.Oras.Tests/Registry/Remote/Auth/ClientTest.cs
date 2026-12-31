@@ -504,16 +504,18 @@ public class ClientTest
                 "SendAsync",
                 ItExpr.IsAny<HttpRequestMessage>(),
                 ItExpr.IsAny<CancellationToken>())
-            .ReturnsAsync(new HttpResponseMessage
+            .ReturnsAsync((HttpRequestMessage req, CancellationToken _) => new HttpResponseMessage
             {
                 StatusCode = HttpStatusCode.BadRequest,
+                RequestMessage = req,
+                Headers = { { "X-Request-Id", "token-service-request" } },
                 Content = new StringContent("{\"error\": \"invalid_request\"}")
             });
 
         var client = new Client(new HttpClient(mockHandler.Object));
 
         // Act & Assert
-        await Assert.ThrowsAsync<ResponseException>(() =>
+        var exception = await Assert.ThrowsAsync<ResponseException>(() =>
             client.FetchDistributionTokenAsync(
                 realm,
                 service,
@@ -521,6 +523,8 @@ public class ClientTest
                 username,
                 password,
                 CancellationToken.None));
+        Assert.Equal("example.com", exception.RequestUri?.Host);
+        Assert.Equal(["token-service-request"], exception.ResponseHeaders["X-Request-Id"]);
     }
 
     [Fact]
