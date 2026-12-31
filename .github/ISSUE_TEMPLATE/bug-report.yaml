@@ -48,7 +48,7 @@ body:
       required: true
     attributes:
       label: What are your OS and Runtime environments?
-      description: "e.g. Ubuntu 22.04 and .NET 8.0"
+      description: "e.g. Ubuntu 22.04 and .NET 10.0"
   - type: checkboxes
     id: idea
     attributes:

@@ -3,7 +3,7 @@
 Concise guidance for producing code and docs consistent with the ORAS .NET library. Keep signal high, duplication low.
 
 ## Project Snapshot
-- Target: .NET 8 (`net8.0`), nullable enabled, warnings are errors.
+- Target: .NET 10 (`net10.0`), nullable enabled, warnings are errors.
 - Analyzer: `Microsoft.CodeAnalysis.NetAnalyzers` (latest).
 - Tests: xUnit + Moq.
 - Package: NuGet generated on build.

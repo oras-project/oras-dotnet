@@ -1369,10 +1369,10 @@ public class Client : IClient
     /// already replays from its own array.
     /// </summary>
     /// <remarks>
-    /// <see cref="HttpContent.LoadIntoBufferAsync(long)"/> on
-    /// .NET 8 does not accept a <see cref="CancellationToken"/>;
-    /// the token is only used in the catch-path stream check.
-    /// With the 4 MB cap, buffering completes quickly in practice.
+    /// The <see cref="HttpContent.LoadIntoBufferAsync(long)"/> overload
+    /// used here does not accept a <see cref="CancellationToken"/>; the
+    /// token is only used in the catch-path stream check. With the 4 MB
+    /// cap, buffering completes quickly in practice.
     /// </remarks>
     private static async Task BufferNonSeekableContentAsync(
         HttpRequestMessage request,

@@ -52,7 +52,7 @@ public partial class ManifestSerializationTest
     [Fact]
     public void Deserialize_ManifestMissingConfig_ThrowsJsonException()
     {
-        // Config is `required` in the C# model — .NET 8 STJ
+        // Config is `required` in the C# model — System.Text.Json
         // enforces this and throws JsonException.
         var json = """{"schemaVersion":2,"layers":[]}""";
         var bytes = Encoding.UTF8.GetBytes(json);
