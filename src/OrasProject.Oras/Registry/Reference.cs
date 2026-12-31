@@ -47,17 +47,64 @@ public partial class Reference
     private ContentReferenceType _contentReferenceType;
 
     /// <summary>
-    /// repositoryRegexp is adapted from the distribution implementation. The
-    /// repository name set under OCI distribution spec is a subset of the docker
-    /// repositoryRegexp is adapted from the distribution implementation. The
-    /// spec. For maximum compatability, the docker spec is verified client-side.
-    /// Further checks are left to the server-side.
+    /// Validates repository names according to the Docker / OCI distribution grammar
+    /// (<c>[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*</c>).
+    /// The OCI distribution spec repository name set is a subset of the Docker spec;
+    /// for maximum compatibility, the Docker spec is verified client-side and further
+    /// checks are left to the server.
     /// References:
     /// - https://github.com/distribution/distribution/blob/v2.7.1/reference/regexp.go#L53
-    /// - https://github.com/opencontainers/distribution-spec/blob/v1.0.1/spec.md#pulling-manifests
+    /// - https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md#pulling-manifests
     /// </summary>
-    [GeneratedRegex(@"^[a-z0-9]+(?:(?:[._]|__|[-]*)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|[-]*)[a-z0-9]+)*)*$", RegexOptions.Compiled)]
-    private static partial Regex RepositoryRegex();
+    private static bool IsValidRepositoryName(ReadOnlySpan<char> repository)
+    {
+        int i = 0;
+        while (true)
+        {
+            if (i == repository.Length || !IsAsciiLowerOrDigit(repository[i]))
+            {
+                return false;
+            }
+
+            while (i < repository.Length && IsAsciiLowerOrDigit(repository[i]))
+            {
+                i++;
+            }
+
+            if (i == repository.Length)
+            {
+                return true;
+            }
+
+            char separator = repository[i];
+            if (separator is '.' or '/')
+            {
+                i++;
+            }
+            else if (separator == '_')
+            {
+                i++;
+                if (i < repository.Length && repository[i] == '_')
+                {
+                    i++;
+                }
+            }
+            else if (separator == '-')
+            {
+                while (i < repository.Length && repository[i] == '-')
+                {
+                    i++;
+                }
+            }
+            else
+            {
+                return false;
+            }
+        }
+    }
+
+    private static bool IsAsciiLowerOrDigit(char c) =>
+        char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c);
 
     /// <summary>
     /// tagRegexp checks the tag name.
@@ -241,20 +288,27 @@ public partial class Reference
 
     /// <summary>
     /// Tries to parse the given reference string into a <see cref="Reference"/> object.
+    /// Returns <see langword="false"/> if <paramref name="reference"/> is <see langword="null"/> or empty.
     /// </summary>
     /// <param name="reference">The reference string to parse.</param>
     /// <param name="parsedReference">When this method returns, contains the parsed <see cref="Reference"/> object if the parsing succeeded, or null if it failed.</param>
     /// <returns>True if the parsing succeeded; otherwise, false.</returns>
-    public static bool TryParse(string reference, [NotNullWhen(true)] out Reference? parsedReference)
+    public static bool TryParse(string? reference, [NotNullWhen(true)] out Reference? parsedReference)
     {
         return TryParseReference(reference, out parsedReference, out string _);
     }
 
-    private static bool TryParseReference(string reference,
+    private static bool TryParseReference(string? reference,
                                             [NotNullWhen(true)] out Reference? parsedReference,
                                             out string error)
     {
         parsedReference = null;
+        if (string.IsNullOrEmpty(reference))
+        {
+            error = "Reference is null or empty";
+            return false;
+        }
+
         var parts = reference.Split('/', 2);
 
         if (parts.Length == 1)
@@ -418,7 +472,7 @@ public partial class Reference
             error = "Repository is null or empty";
             return false;
         }
-        if (!RepositoryRegex().IsMatch(repository))
+        if (!IsValidRepositoryName(repository))
         {
             error = $"Invalid repository: {repository}";
             return false;
