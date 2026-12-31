@@ -71,7 +71,7 @@ public partial class Reference
 
     /// <summary>
     /// Registry is the name of the registry. It is usually the domain name of the registry
-    /// optionally with a port. Values are normalized to lowercase per RFC 3986 / DNS.
+    /// optionally with a port. ASCII hostnames are normalized to lowercase per RFC 3986 / DNS.
     /// </summary>
     public string Registry
     {
@@ -227,7 +227,7 @@ public partial class Reference
     /// <item>
     /// <description>
     /// <c>&lt;registry&gt;/&lt;repository&gt;:&lt;tag&gt;@&lt;digest&gt;</c> - A repository with
-    /// a tag and digest; the tag is validated and discarded, and the digest is used.
+    /// a tag and digest; a non-empty tag is validated and discarded, and the digest is used.
     /// </description>
     /// </item>
     /// <item>
@@ -297,12 +297,12 @@ public partial class Reference
             if (tagIndex != -1)
             {
                 var tag = repository[(tagIndex + 1)..];
-                if (!TryValidateTag(tag, out error))
+                if (tag.Length > 0 && !TryValidateTag(tag, out error))
                 {
                     return false;
                 }
 
-                // Remove the validated tag and validate repository name without it.
+                // Remove the tag and validate repository name without it.
                 repository = repository[..tagIndex];
             }
 
@@ -395,15 +395,11 @@ public partial class Reference
             return false;
         }
 
-        if (!Ascii.IsValid(registry))
-        {
-            error = $"Invalid registry: {registry} - must contain only ASCII characters";
-            return false;
-        }
-
-        // Registry hostnames are case-insensitive per RFC 3986 / DNS.
+        // ASCII registry hostnames are case-insensitive per RFC 3986 / DNS.
         // Uri.Authority normalizes ASCII hostnames and IPv6 hex digits to lowercase
         // while rejecting userinfo ("foo@example.com"), paths, or trailing delimiters.
+        // Non-ASCII hosts use exact comparison so lowercase IDNs remain accepted while
+        // Unicode case-folding confusables (e.g., U+212A Kelvin sign) are rejected.
         string uriStringWithScheme = "dummy://" + registry;
         if (!Uri.TryCreate(uriStringWithScheme, UriKind.Absolute, out Uri? uri) ||
             !uri.IsWellFormedOriginalString())
@@ -413,7 +409,10 @@ public partial class Reference
         }
 
         string authority = uri.Authority;
-        if (!string.Equals(authority, registry, StringComparison.OrdinalIgnoreCase))
+        var comparison = Ascii.IsValid(registry)
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        if (!string.Equals(authority, registry, comparison))
         {
             error = $"Invalid registry: {registry} - not a valid authority";
             return false;

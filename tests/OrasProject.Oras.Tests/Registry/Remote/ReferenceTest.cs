@@ -35,6 +35,7 @@ public class ReferenceTest
         "")]
     [InlineData("[2001:DB8::1]/repo:tag", "[2001:db8::1]", "repo", "tag", "")]
     [InlineData("[2001:DB8::1]:5000/repo:tag", "[2001:db8::1]:5000", "repo", "tag", "")]
+    [InlineData("m\u00FCller.com/repo:tag", "m\u00FCller.com", "repo", "tag", "")]
     [InlineData("example.com/repo:tag", "example.com", "repo", "tag", "")]
     [InlineData("example.com/repo:_v1.0-rc", "example.com", "repo", "_v1.0-rc", "")]
     [InlineData("example.com/repo:a", "example.com", "repo", "a", "")]
@@ -44,6 +45,11 @@ public class ReferenceTest
         "",
         "sha256:6c3c624b58dbbcd3c0dd82b4c53f04194d1247c6eebdaab7c610cf7d66709b3b")]
     [InlineData("example.com/repo:tag@sha256:6c3c624b58dbbcd3c0dd82b4c53f04194d1247c6eebdaab7c610cf7d66709b3b",
+        "example.com",
+        "repo",
+        "",
+        "sha256:6c3c624b58dbbcd3c0dd82b4c53f04194d1247c6eebdaab7c610cf7d66709b3b")]
+    [InlineData("example.com/repo:@sha256:6c3c624b58dbbcd3c0dd82b4c53f04194d1247c6eebdaab7c610cf7d66709b3b",
         "example.com",
         "repo",
         "",
@@ -85,7 +91,6 @@ public class ReferenceTest
     [InlineData("example.com/repo:latest\n")]
     [InlineData("example.com/repo@sha256:6c3c624b58dbbcd3c0dd82b4c53f04194d1247c6eebdaab7c610cf7d66709b3b:tag")]
     [InlineData("example.com/repo@sha256:6c3c624b58dbbc$$")]
-    [InlineData("example.com/repo:@" + ValidDigest)]
     [InlineData("example.com/repo:-invalid@" + ValidDigest)]
     [InlineData("example.com/repo:.invalid@" + ValidDigest)]
     [InlineData("example.com/repo:tag1:tag2@" + ValidDigest)]

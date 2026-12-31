@@ -15,6 +15,7 @@ using OrasProject.Oras.Content;
 using OrasProject.Oras.Content.Exceptions;
 using OrasProject.Oras.Exceptions;
 using OrasProject.Oras.Oci;
+using OrasProject.Oras.Registry.Exceptions;
 using System;
 using System.Globalization;
 using System.IO;
@@ -444,6 +445,24 @@ public class BlobStore(Repository repository) : IBlobStore, IBlobLocationProvide
     public async Task MountAsync(Descriptor descriptor, string fromRepository,
         Func<CancellationToken, Task<Stream>>? getContent, CancellationToken cancellationToken = default)
     {
+        // The mount API takes a repository name within this registry. Preserve
+        // support for full references to this registry used by existing callers.
+        var registry = Repository.Options.Reference.Registry;
+        Reference.TryParse(fromRepository, out var fromReference);
+        if (fromReference is null || !string.Equals(fromReference.Registry, registry, StringComparison.OrdinalIgnoreCase))
+        {
+            if (Reference.TryParse($"{registry}/{fromRepository}", out var localSourceReference))
+            {
+                fromReference = localSourceReference;
+            }
+            else if (fromReference is not null)
+            {
+                throw new InvalidReferenceException(
+                    $"Mismatch between received {fromReference.Registry}/{fromReference.Repository} " +
+                    $"and expected registry {registry}");
+            }
+        }
+
         // pushing usually requires both pull and push actions.
         // Reference: https://github.com/distribution/distribution/blob/v2.7.1/registry/handlers/app.go#L921-L930
         ScopeManager.SetActionsForRepository(
@@ -452,16 +471,6 @@ public class BlobStore(Repository repository) : IBlobStore, IBlobLocationProvide
             Repository.Options.PartitionId,
             Scope.Action.Pull,
             Scope.Action.Push);
-
-        // The mount API takes a repository name within this registry. Preserve
-        // support for full references to this registry used by existing callers.
-        var registry = Repository.Options.Reference.Registry;
-        Reference.TryParse(fromRepository, out var fromReference);
-        if (!string.Equals(fromReference?.Registry, registry, StringComparison.OrdinalIgnoreCase) &&
-            Reference.TryParse($"{registry}/{fromRepository}", out var localSourceReference))
-        {
-            fromReference = localSourceReference;
-        }
 
         // We also need pull access to the source repo, even when the challenge omits scope.
         if (fromReference is not null)

@@ -3488,11 +3488,9 @@ public class RepositoryTest(ITestOutputHelper iTestOutputHelper)
         "localhost:5000/test:-invalid@" +
         "sha256:6c3c624b58dbbcd3c0dd82b4c53f04194d1247c6eebdaab7c610cf7d66709b3b")]
     [InlineData(
-        "localhost:5000/test:@" +
-        "sha256:6c3c624b58dbbcd3c0dd82b4c53f04194d1247c6eebdaab7c610cf7d66709b3b")]
-    [InlineData(
         "other.registry.io/other:-invalid@" +
         "sha256:6c3c624b58dbbcd3c0dd82b4c53f04194d1247c6eebdaab7c610cf7d66709b3b")]
+    [InlineData("localhost:5000/test@sha256:zz$")]
     public void Repository_ParseReference_MalformedFullDigestReference_Throws(string reference)
     {
         var repo = new Repository(new RepositoryOptions()
@@ -3506,6 +3504,27 @@ public class RepositoryTest(ITestOutputHelper iTestOutputHelper)
         });
 
         Assert.Throws<InvalidReferenceException>(() => repo.ParseReference(reference));
+    }
+
+    [Fact]
+    public void Repository_ParseReference_EmptyTagWithDigest_Succeeds()
+    {
+        const string digest =
+            "sha256:6c3c624b58dbbcd3c0dd82b4c53f04194d1247c6eebdaab7c610cf7d66709b3b";
+        var repo = new Repository(new RepositoryOptions()
+        {
+            Reference = Reference.Parse("localhost:5000/test"),
+            Client = CustomClient(static (req, cancellationToken) => new HttpResponseMessage()
+            {
+                RequestMessage = req
+            }),
+            PlainHttp = true,
+        });
+
+        var parsed = repo.ParseReference($"localhost:5000/test:@{digest}");
+        Assert.Equal("localhost:5000", parsed.Registry);
+        Assert.Equal("test", parsed.Repository);
+        Assert.Equal(digest, parsed.Digest);
     }
 
     [Fact]
@@ -3668,6 +3687,35 @@ public class RepositoryTest(ITestOutputHelper iTestOutputHelper)
 
         await repo.MountAsync(blobDesc, "test", null, cancellationToken);
         Assert.Equal(1, gotMount);
+    }
+
+    [Theory]
+    [InlineData("MyTeam/app")]
+    [InlineData("other.registry.io:5000/app")]
+    public async Task Repository_MountAsync_ForeignRegistrySource_ThrowsWithoutSendingRequestAsync(string fromRepository)
+    {
+        var blob = "hello world"u8.ToArray();
+        var blobDesc = new Descriptor()
+        {
+            Digest = ComputeSha256(blob),
+            MediaType = "test",
+            Size = (uint)blob.Length
+        };
+        var requestCount = 0;
+        IRepository repo = new Repository(new RepositoryOptions()
+        {
+            Reference = Reference.Parse("localhost:5000/test2"),
+            Client = CustomClient((req, _) =>
+            {
+                requestCount++;
+                return new HttpResponseMessage(HttpStatusCode.InternalServerError) { RequestMessage = req };
+            }),
+            PlainHttp = true,
+        });
+
+        await Assert.ThrowsAsync<InvalidReferenceException>(
+            () => repo.MountAsync(blobDesc, fromRepository, null));
+        Assert.Equal(0, requestCount);
     }
 
     /// <summary>
