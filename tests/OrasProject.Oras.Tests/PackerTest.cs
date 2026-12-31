@@ -798,28 +798,38 @@ public class PackerTest
     }
 
     [Theory]
-    [InlineData("random")]
-    [InlineData("application/json\n")]
-    public async Task PackManifest_RejectsInvalidArtifactMediaTypeAsync(string mediaType)
+    [InlineData(Packer.ManifestVersion.Version1_0, "random")]
+    [InlineData(Packer.ManifestVersion.Version1_0, "application/json\n")]
+    [InlineData(Packer.ManifestVersion.Version1_1, "random")]
+    [InlineData(Packer.ManifestVersion.Version1_1, "application/json\n")]
+    public async Task PackManifest_RejectsInvalidArtifactMediaTypeAsync(
+        Packer.ManifestVersion version,
+        string mediaType)
     {
         var memoryTarget = new MemoryStore();
 
         await Assert.ThrowsAsync<InvalidMediaTypeException>(() =>
             Packer.PackManifestAsync(
                 memoryTarget,
-                Packer.ManifestVersion.Version1_1,
+                version,
                 mediaType,
                 new PackManifestOptions()));
     }
 
-    [Fact]
-    public async Task PackManifest_RejectsNullConfigMediaTypeAsync()
+    [Theory]
+    [InlineData(Packer.ManifestVersion.Version1_0, null)]
+    [InlineData(Packer.ManifestVersion.Version1_0, "random")]
+    [InlineData(Packer.ManifestVersion.Version1_1, null)]
+    [InlineData(Packer.ManifestVersion.Version1_1, "random")]
+    public async Task PackManifest_RejectsInvalidConfigMediaTypeAsync(
+        Packer.ManifestVersion version,
+        string? mediaType)
     {
         var memoryTarget = new MemoryStore();
         byte[] configBytes = "{}"u8.ToArray();
         var configDesc = new Descriptor
         {
-            MediaType = null!,
+            MediaType = mediaType!,
             Digest = Digest.ComputeSha256(configBytes),
             Size = configBytes.Length
         };
@@ -827,7 +837,7 @@ public class PackerTest
         await Assert.ThrowsAsync<InvalidMediaTypeException>(() =>
             Packer.PackManifestAsync(
                 memoryTarget,
-                Packer.ManifestVersion.Version1_1,
+                version,
                 "application/vnd.test",
                 new PackManifestOptions { Config = configDesc }));
     }
