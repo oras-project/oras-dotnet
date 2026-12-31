@@ -444,6 +444,8 @@ public class BlobStore(Repository repository) : IBlobStore, IBlobLocationProvide
     public async Task MountAsync(Descriptor descriptor, string fromRepository,
         Func<CancellationToken, Task<Stream>>? getContent, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(fromRepository);
+
         // pushing usually requires both pull and push actions.
         // Reference: https://github.com/distribution/distribution/blob/v2.7.1/registry/handlers/app.go#L921-L930
         ScopeManager.SetActionsForRepository(

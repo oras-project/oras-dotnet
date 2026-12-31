@@ -288,16 +288,17 @@ public partial class Reference
 
     /// <summary>
     /// Tries to parse the given reference string into a <see cref="Reference"/> object.
+    /// Returns <see langword="false"/> if <paramref name="reference"/> is <see langword="null"/> or empty.
     /// </summary>
     /// <param name="reference">The reference string to parse.</param>
     /// <param name="parsedReference">When this method returns, contains the parsed <see cref="Reference"/> object if the parsing succeeded, or null if it failed.</param>
     /// <returns>True if the parsing succeeded; otherwise, false.</returns>
-    public static bool TryParse(string reference, [NotNullWhen(true)] out Reference? parsedReference)
+    public static bool TryParse(string? reference, [NotNullWhen(true)] out Reference? parsedReference)
     {
         return TryParseReference(reference, out parsedReference, out string _);
     }
 
-    private static bool TryParseReference(string reference,
+    private static bool TryParseReference(string? reference,
                                             [NotNullWhen(true)] out Reference? parsedReference,
                                             out string error)
     {

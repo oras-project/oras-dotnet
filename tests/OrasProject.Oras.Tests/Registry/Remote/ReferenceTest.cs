@@ -13,6 +13,8 @@
 
 using OrasProject.Oras.Registry;
 using OrasProject.Oras.Registry.Exceptions;
+using System;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace OrasProject.Oras.Tests.Registry.Remote;
@@ -91,20 +93,27 @@ public class ReferenceTest
     [Fact]
     public void Reference_NullInput_IsRejected()
     {
-        Assert.False(Reference.TryParse(null!, out Reference? parsed));
+        Assert.False(Reference.TryParse(null, out Reference? parsed));
         Assert.Null(parsed);
         Assert.Throws<InvalidReferenceException>(() => Reference.Parse(null!));
     }
 
     [Fact]
-    public void Reference_InvalidLongRepositoryName_RejectsPromptly()
+    public async Task Reference_InvalidLongRepositoryName_RejectsPromptlyAsync()
     {
         string invalidRepo = new string('a', 64) + "!";
         string referenceString = $"example.com/{invalidRepo}";
 
-        Assert.False(Reference.TryParse(referenceString, out Reference? parsed));
-        Assert.Null(parsed);
-        Assert.Throws<InvalidReferenceException>(() => Reference.Parse(referenceString));
+        (bool parsed, Reference? reference) = await Task.Run(() =>
+        {
+            bool result = Reference.TryParse(referenceString, out Reference? parsedReference);
+            return (result, parsedReference);
+        }).WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.False(parsed);
+        Assert.Null(reference);
+        await Task.Run(() => Assert.Throws<InvalidReferenceException>(() => Reference.Parse(referenceString)))
+            .WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     [Fact]

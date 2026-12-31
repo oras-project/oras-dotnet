@@ -3626,6 +3626,35 @@ public class RepositoryTest(ITestOutputHelper iTestOutputHelper)
         Assert.Equal(1, gotMount);
     }
 
+    [Fact]
+    public async Task Repository_MountAsync_NullFromRepository_ThrowsArgumentNullExceptionWithoutSendingRequestAsync()
+    {
+        var blob = "hello world"u8.ToArray();
+        var blobDesc = new Descriptor()
+        {
+            Digest = ComputeSha256(blob),
+            MediaType = "test",
+            Size = (uint)blob.Length
+        };
+        var requestCount = 0;
+        IRepository repo = new Repository(new RepositoryOptions()
+        {
+            Reference = Reference.Parse("localhost:5000/test2"),
+            Client = CustomClient((req, _) =>
+            {
+                requestCount++;
+                return new HttpResponseMessage(HttpStatusCode.InternalServerError) { RequestMessage = req };
+            }),
+            PlainHttp = true,
+        });
+
+        await Assert.ThrowsAsync<ArgumentNullException>(
+            () => repo.MountAsync(blobDesc, null!, null));
+        await Assert.ThrowsAsync<ArgumentNullException>(
+            () => repo.MountAsync(blobDesc, null!, _ => Task.FromResult<Stream>(new MemoryStream(blob))));
+        Assert.Equal(0, requestCount);
+    }
+
     /// <summary>
     /// Repository_MountAsync_Fallback tests the MountAsync method of the Repository when the server doesn't support mount query parameters.
     /// </summary>
