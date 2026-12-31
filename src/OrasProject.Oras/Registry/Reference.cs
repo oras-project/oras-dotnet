@@ -13,7 +13,9 @@
 
 using OrasProject.Oras.Registry.Exceptions;
 using System;
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace OrasProject.Oras.Registry;
@@ -60,15 +62,16 @@ public partial class Reference
     private static partial Regex RepositoryRegex();
 
     /// <summary>
-    /// tagRegexp checks the tag name.
-    /// The docker and OCI spec have the same regular expression.
-    /// Reference: https://github.com/opencontainers/distribution-spec/blob/v1.0.1/spec.md#pulling-manifests
+    /// Valid ASCII characters allowed after the first character of an OCI tag
+    /// (<c>[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}</c>).
+    /// Reference: https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md#pulling-manifests
     /// </summary>
-    [GeneratedRegex(@"^[\w][\w.-]{0,127}$", RegexOptions.Compiled)]
-    private static partial Regex TagRegex();
+    private static readonly SearchValues<char> _validTagCharacters = SearchValues.Create(
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-");
 
     /// <summary>
-    /// Registry is the name of the registry. It is usually the domain name of the registry optionally with a port.
+    /// Registry is the name of the registry. It is usually the domain name of the registry
+    /// optionally with a port. ASCII hostnames are normalized to lowercase per RFC 3986 / DNS.
     /// </summary>
     public string Registry
     {
@@ -222,6 +225,12 @@ public partial class Reference
     /// <description><c>&lt;registry&gt;/&lt;repository&gt;:&lt;tag&gt;</c> - A repository with a tag.</description>
     /// </item>
     /// <item>
+    /// <description>
+    /// <c>&lt;registry&gt;/&lt;repository&gt;:&lt;tag&gt;@&lt;digest&gt;</c> - A repository with
+    /// a tag and digest; a non-empty tag is validated and discarded, and the digest is used.
+    /// </description>
+    /// </item>
+    /// <item>
     /// <description><c>&lt;registry&gt;/&lt;repository&gt;@&lt;digest&gt;</c> - A repository with a digest.</description>
     /// </item>
     /// <item>
@@ -250,7 +259,7 @@ public partial class Reference
         return TryParseReference(reference, out parsedReference, out string _);
     }
 
-    private static bool TryParseReference(string reference,
+    internal static bool TryParseReference(string reference,
                                             [NotNullWhen(true)] out Reference? parsedReference,
                                             out string error)
     {
@@ -264,8 +273,7 @@ public partial class Reference
         }
 
         // Check for registry part
-        var registry = parts[0];
-        if (!TryValidateRegistry(registry, out error))
+        if (!TryValidateRegistry(parts[0], out string registry, out error))
         {
             return false;
         }
@@ -288,8 +296,13 @@ public partial class Reference
             var tagIndex = repository.IndexOf(':');
             if (tagIndex != -1)
             {
-                // If the repository contains a tag, remove it
-                // and validate repository name without the tag.
+                var tag = repository[(tagIndex + 1)..];
+                if (tag.Length > 0 && !TryValidateTag(tag, out error))
+                {
+                    return false;
+                }
+
+                // Remove the tag and validate repository name without it.
                 repository = repository[..tagIndex];
             }
 
@@ -366,41 +379,46 @@ public partial class Reference
 
     private static string ValidateRegistry(string registry)
     {
-        return TryValidateRegistry(registry, out string error) ?
-            registry : throw new InvalidReferenceException(error);
+        return TryValidateRegistry(registry, out string normalized, out string error) ?
+            normalized : throw new InvalidReferenceException(error);
     }
 
-    private static bool TryValidateRegistry(string registry, out string error)
+    private static bool TryValidateRegistry(
+        string registry,
+        out string normalized,
+        out string error)
     {
+        normalized = string.Empty;
         if (string.IsNullOrEmpty(registry))
         {
             error = "Registry is null or empty";
             return false;
         }
 
+        // ASCII registry hostnames are case-insensitive per RFC 3986 / DNS.
+        // Uri.Authority normalizes ASCII hostnames and IPv6 hex digits to lowercase
+        // while rejecting userinfo ("foo@example.com"), paths, or trailing delimiters.
+        // Non-ASCII hosts use exact comparison so lowercase IDNs remain accepted while
+        // Unicode case-folding confusables (e.g., U+212A Kelvin sign) are rejected.
         string uriStringWithScheme = "dummy://" + registry;
-        if (!Uri.IsWellFormedUriString(uriStringWithScheme, UriKind.Absolute))
+        if (!Uri.TryCreate(uriStringWithScheme, UriKind.Absolute, out Uri? uri) ||
+            !uri.IsWellFormedOriginalString())
         {
             error = $"Invalid registry: {registry} - not a valid URI";
             return false;
-
         }
 
-        // Check if the authority part of the URI matches the registry
-        // This is a workaround for the fact that Uri does not support
-        // validating the authority part of the URI when the scheme is not
-        // recognized. We add a dummy scheme to the URI to validate it.
-        // The authority part of the URI is the part after the scheme and
-        // before the path. For example, in the URI "dummy://registry/repo",
-        // the authority part is "registry".
-        // "foo@example.com" would be an example of where authority is not 
-        // the the registry value provided.
-        if (new Uri(uriStringWithScheme).Authority != registry)
+        string authority = uri.Authority;
+        var comparison = Ascii.IsValid(registry)
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        if (!string.Equals(authority, registry, comparison))
         {
             error = $"Invalid registry: {registry} - not a valid authority";
             return false;
         }
 
+        normalized = authority;
         error = string.Empty;
         return true;
     }
@@ -443,7 +461,12 @@ public partial class Reference
             error = "Tag is null or empty";
             return false;
         }
-        if (!TagRegex().IsMatch(reference))
+
+        char first = reference[0];
+        bool validFirst = char.IsAsciiLetterOrDigit(first) || first == '_';
+        if (reference.Length > 128 ||
+            !validFirst ||
+            reference.AsSpan(1).ContainsAnyExcept(_validTagCharacters))
         {
             error = $"Invalid tag: {reference}";
             return false;

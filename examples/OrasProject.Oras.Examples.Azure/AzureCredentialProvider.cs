@@ -51,7 +51,7 @@ public class AzureCredentialProvider(string host) : ICredentialProvider
             throw new ArgumentException("Hostname cannot be null or empty.", nameof(hostname));
         }
 
-        if (hostname != Host)
+        if (!string.Equals(hostname, Host, StringComparison.OrdinalIgnoreCase))
         {
             throw new ArgumentException($"Hostname '{hostname}' does not match the expected host '{Host}'.", nameof(hostname));
         }
