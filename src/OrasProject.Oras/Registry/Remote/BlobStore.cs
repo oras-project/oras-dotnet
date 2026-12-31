@@ -449,7 +449,8 @@ public class BlobStore(Repository repository) : IBlobStore, IBlobLocationProvide
         // support for full references to this registry used by existing callers.
         var registry = Repository.Options.Reference.Registry;
         Reference.TryParse(fromRepository, out var fromReference);
-        if (fromReference is null || !string.Equals(fromReference.Registry, registry, StringComparison.OrdinalIgnoreCase))
+        if (fromReference is null ||
+            !string.Equals(fromReference.Registry, registry, StringComparison.OrdinalIgnoreCase))
         {
             if (Reference.TryParse($"{registry}/{fromRepository}", out var localSourceReference))
             {

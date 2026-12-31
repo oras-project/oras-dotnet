@@ -3692,7 +3692,8 @@ public class RepositoryTest(ITestOutputHelper iTestOutputHelper)
     [Theory]
     [InlineData("MyTeam/app")]
     [InlineData("other.registry.io:5000/app")]
-    public async Task Repository_MountAsync_ForeignRegistrySource_ThrowsWithoutSendingRequestAsync(string fromRepository)
+    public async Task Repository_MountAsync_ForeignRegistrySource_ThrowsWithoutSendingRequestAsync(
+        string fromRepository)
     {
         var blob = "hello world"u8.ToArray();
         var blobDesc = new Descriptor()
